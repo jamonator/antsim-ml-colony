@@ -1,0 +1,270 @@
+import java.util.*;
+import java.awt.*;
+
+/**
+ * EnhancedAntSimIntegrator - Integrates enhanced CNN with AntSim
+ *
+ * This component integrates the enhanced CNN behavior classifier
+ * with the existing AntSim simulation for real-time behavior classification.
+ */
+public class EnhancedAntSimIntegrator {
+
+    private static CNNBehaviorClassifierEnhanced enhancedClassifier;
+    private static boolean integrationEnabled = false;
+    private static long totalClassifications = 0;
+    private static long totalClassificationTime = 0;
+
+    // Behavior statistics
+    private static Map<String, Integer> behaviorStats = new HashMap<>();
+    private static Map<String, Long> behaviorClassificationTimes = new HashMap<>();
+
+    /**
+     * Initialize the enhanced CNN integration
+     */
+    public static void initializeIntegration() {
+        if (enhancedClassifier == null) {
+            System.out.println("=== Initializing Enhanced CNN Integration ===\n");
+
+            enhancedClassifier = new CNNBehaviorClassifierEnhanced();
+
+            // Initialize statistics
+            String[] behaviors = {"FORAGING", "RETURNING_WITH_FOOD", "EXPLORING",
+                                 "TRAIL_FOLLOWING", "NEST_BOUND", "FOOD_BOUND", "DIGGING", "IDLE"};
+            for (String behavior : behaviors) {
+                behaviorStats.put(behavior, 0);
+                behaviorClassificationTimes.put(behavior, 0L);
+            }
+
+            System.out.println("✅ Enhanced CNN Integration initialized");
+            System.out.println("✅ Real CNN backend: " +
+                (enhancedClassifier.isRealCNNAvailable() ? "Available" : "Not available"));
+            System.out.println();
+
+            integrationEnabled = true;
+        }
+    }
+
+    /**
+     * Classify ant behavior using enhanced CNN
+     * This can be called from the main AntSim update loop
+     */
+    public static String classifyAntBehavior(Ant ant, Object world, int nestX, int nestY) {
+        if (!integrationEnabled || enhancedClassifier == null) {
+            // Fallback to simple rule-based classification
+            return simpleBehaviorClassification(ant);
+        }
+
+        try {
+            long startTime = System.nanoTime();
+
+            // Extract features from ant
+            CNNBehaviorClassifier.BehaviorFeatures features = extractFeatures(ant, world, nestX, nestY);
+
+            // Capture visual input (simplified version)
+            BufferedImage visualInput = captureVisualInput(ant, world);
+
+            // Classify using enhanced CNN
+            CNNBehaviorClassifierEnhanced.ClassificationResult result =
+                enhancedClassifier.classifyBehavior(features, visualInput);
+
+            long endTime = System.nanoTime();
+            long classificationTime = (endTime - startTime) / 1000; // Convert to microseconds
+
+            // Update statistics
+            totalClassifications++;
+            totalClassificationTime += classificationTime;
+
+            String behavior = result.predictedState.name();
+            behaviorStats.merge(behavior, 1, Integer::sum);
+            behaviorClassificationTimes.merge(behavior, classificationTime, Long::sum);
+
+            // Log interesting classifications (occasionally)
+            if (totalClassifications % 100 == 0 && result.confidence < 0.5) {
+                System.out.println("[CNN] Low confidence classification: " +
+                    behavior + " (" + String.format("%.2f%%", result.confidence * 100) + ")");
+            }
+
+            return behavior;
+
+        } catch (Exception e) {
+            System.err.println("[CNN] Classification error: " + e.getMessage());
+            return simpleBehaviorClassification(ant);
+        }
+    }
+
+    /**
+     * Extract features from ant for CNN classification
+     */
+    private static CNNBehaviorClassifier.BehaviorFeatures extractFeatures(Ant ant, Object world, int nestX, int nestY) {
+        CNNBehaviorClassifier.BehaviorFeatures features =
+            new CNNBehaviorClassifier.BehaviorFeatures();
+
+        // Basic features from ant state
+        features.distanceToNest = Math.sqrt(Math.pow(ant.x - nestX, 2) + Math.pow(ant.y - nestY, 2));
+
+        // Estimate velocity from last position (if available)
+        double velocity = 0.0;
+        if (ant.lastDX != 0 || ant.lastDY != 0) {
+            velocity = Math.sqrt(ant.lastDX * ant.lastDX + ant.lastDY * ant.lastDY);
+        }
+        features.velocity = velocity;
+
+        // State-based features
+        features.carryingFood = ant.carryingFood;
+
+        // Pheromone features (if available)
+        features.pheromoneStrength = ant.pheromoneStrength;
+        features.nearTrail = features.pheromoneStrength > 20;
+
+        // Path features
+        features.hasPath = ant.hasPath;
+        features.pathLength = 20; // Estimated
+
+        // Energy and activity features
+        features.energyLevel = 0.8; // Default
+        features.consecutiveIdleTicks = ant.idleTime > 0 ? ant.idleTime : 0;
+
+        return features;
+    }
+
+    /**
+     * Capture visual input from ant's environment
+     */
+    private static BufferedImage captureVisualInput(Ant ant, Object world) {
+        // Create simplified visual representation
+        BufferedImage image = new BufferedImage(64, 64, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = image.createGraphics();
+
+        // Create visual based on ant state and position
+        // Background gradient based on position
+        for (int y = 0; y < 64; y++) {
+            for (int x = 0; x < 64; x++) {
+                double dist = Math.sqrt(Math.pow(x - ant.x % 64, 2) + Math.pow(y - ant.y % 64, 2));
+                int intensity = Math.max(0, 255 - (int)(dist * 4));
+
+                if (ant.carryingFood) {
+                    g.setColor(new Color(intensity, intensity / 2, 0)); // Orange/yellow
+                } else {
+                    g.setColor(new Color(intensity / 2, intensity / 2, intensity)); // Blue
+                }
+
+                g.fillRect(x, y, 1, 1);
+            }
+        }
+
+        // Draw ant indicator
+        g.setColor(Color.RED);
+        g.fillOval(31, 31, 3, 3);
+
+        g.dispose();
+        return image;
+    }
+
+    /**
+     * Simple rule-based behavior classification (fallback)
+     */
+    private static String simpleBehaviorClassification(Ant ant) {
+        if (ant.carryingFood) {
+            return "RETURNING_WITH_FOOD";
+        }
+
+        double velocity = Math.sqrt(ant.lastDX * ant.lastDX + ant.lastDY * ant.lastDY);
+
+        if (velocity < 0.2) {
+            return "IDLE";
+        }
+
+        if (ant.pheromoneStrength > 20) {
+            return "TRAIL_FOLLOWING";
+        }
+
+        if (ant.hasFoodPath) {
+            return "FOOD_BOUND";
+        }
+
+        if (velocity > 1.5) {
+            return "FORAGING";
+        }
+
+        return "EXPLORING";
+    }
+
+    /**
+     * Get integration statistics
+     */
+    public static Map<String, Object> getStatistics() {
+        Map<String, Object> stats = new HashMap<>();
+
+        stats.put("integrationEnabled", integrationEnabled);
+        stats.put("totalClassifications", totalClassifications);
+        stats.put("realCNNAvailable", enhancedClassifier != null && enhancedClassifier.isRealCNNAvailable());
+
+        if (totalClassifications > 0) {
+            double avgClassificationTime = (double) totalClassificationTime / totalClassifications;
+            stats.put("avgClassificationTimeUs", avgClassificationTime);
+            stats.put("avgClassificationTimeMs", avgClassificationTime / 1000.0);
+        }
+
+        stats.put("behaviorStatistics", new HashMap<>(behaviorStats));
+
+        return stats;
+    }
+
+    /**
+     * Print integration statistics
+     */
+    public static void printStatistics() {
+        if (!integrationEnabled) {
+            System.out.println("CNN Integration: Not enabled");
+            return;
+        }
+
+        System.out.println("\n=== Enhanced CNN Integration Statistics ===");
+        System.out.println("Integration Status: " + (integrationEnabled ? "ENABLED" : "DISABLED"));
+        System.out.println("Real CNN Available: " + (enhancedClassifier != null && enhancedClassifier.isRealCNNAvailable()));
+        System.out.println("Total Classifications: " + totalClassifications);
+
+        if (totalClassifications > 0) {
+            double avgTime = (double) totalClassificationTime / totalClassifications;
+            System.out.printf("Average Classification Time: %.2fµs (%.3fms)%n",
+                avgTime, avgTime / 1000.0);
+
+            System.out.println("\nBehavior Classification Distribution:");
+            for (Map.Entry<String, Integer> entry : behaviorStats.entrySet()) {
+                if (entry.getValue() > 0) {
+                    double percentage = (entry.getValue() * 100.0) / totalClassifications;
+                    System.out.printf("  %s: %d (%.1f%%)%n",
+                        entry.getKey(), entry.getValue(), percentage);
+                }
+            }
+        }
+
+        System.out.println();
+    }
+
+    /**
+     * Enable or disable integration
+     */
+    public static void setIntegrationEnabled(boolean enabled) {
+        integrationEnabled = enabled;
+        System.out.println("CNN Integration: " + (enabled ? "ENABLED" : "DISABLED"));
+    }
+
+    /**
+     * Check if integration is enabled
+     */
+    public static boolean isEnabled() {
+        return integrationEnabled;
+    }
+
+    /**
+     * Reset statistics
+     */
+    public static void resetStatistics() {
+        totalClassifications = 0;
+        totalClassificationTime = 0;
+        behaviorStats.clear();
+        behaviorClassificationTimes.clear();
+        System.out.println("CNN Integration statistics reset");
+    }
+}

@@ -1,0 +1,385 @@
+import java.awt.*;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Random;
+
+/**
+ * Performance benchmarking utility for the pixel rendering system.
+ * Tests and validates all performance optimizations from the research.
+ *
+ * Benchmarks:
+ * - Direct DataBuffer access vs setRGB (expected: 10x+ speedup)
+ * - 1D array vs 2D array traversal (expected: 2-3x speedup)
+ * - Double buffering vs single buffer (expected: smoother animation)
+ * - Pre-computed colors vs runtime computation (expected: 5x+ speedup)
+ * - Zero-copy operations (expected: minimal overhead)
+ */
+public class PerformanceBenchmark {
+    private static final int WARMUP_ITERATIONS = 5;
+    private static final int BENCHMARK_ITERATIONS = 20;
+    private static final int TEST_SIZE = 1000; // 1000x1000 image
+
+    public static void main(String[] args) {
+        System.out.println("╔════════════════════════════════════════════════════════════╗");
+        System.out.println("║  PIXEL RENDERING PERFORMANCE BENCHMARK SUITE              ║");
+        System.out.println("╚════════════════════════════════════════════════════════════╝");
+        System.out.println();
+
+        System.out.println("Test Configuration:");
+        System.out.println("  Image Size: " + TEST_SIZE + "x" + TEST_SIZE);
+        System.out.println("  Warmup Iterations: " + WARMUP_ITERATIONS);
+        System.out.println("  Benchmark Iterations: " + BENCHMARK_ITERATIONS);
+        System.out.println("  Total Pixels: " + (TEST_SIZE * TEST_SIZE));
+        System.out.println();
+
+        // Run all benchmarks
+        benchmarkDataBufferAccess();
+        benchmarkArrayTraversal();
+        benchmarkColorComputation();
+        benchmarkMemoryAllocation();
+        benchmarkRealWorldScenario();
+
+        System.out.println();
+        System.out.println("╔════════════════════════════════════════════════════════════╗");
+        System.out.println("║  BENCHMARK COMPLETE                                       ║");
+        System.out.println("╚════════════════════════════════════════════════════════════╝");
+    }
+
+    /**
+     * Benchmark 1: Direct DataBuffer access vs setRGB
+     * Expected result: 10x+ speedup with direct access
+     */
+    private static void benchmarkDataBufferAccess() {
+        System.out.println("┌──────────────────────────────────────────────────────────────┐");
+        System.out.println("│ BENCHMARK 1: DataBuffer Access vs setRGB                    │");
+        System.out.println("└──────────────────────────────────────────────────────────────┘");
+        System.out.println();
+
+        // Create test image
+        java.awt.image.BufferedImage image = new java.awt.image.BufferedImage(
+            TEST_SIZE, TEST_SIZE, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+
+        // Warmup
+        System.out.print("Warming up...");
+        for (int i = 0; i < WARMUP_ITERATIONS; i++) {
+            // setRGB warmup
+            for (int y = 0; y < 100; y++) {
+                for (int x = 0; x < 100; x++) {
+                    image.setRGB(x, y, 0xFFFF0000);
+                }
+            }
+
+            // DataBuffer warmup
+            int[] pixels = ((java.awt.image.DataBufferInt) image.getRaster().getDataBuffer()).getData();
+            for (int i1 = 0; i1 < 10000; i1++) {
+                pixels[i1] = 0xFFFF0000;
+            }
+        }
+        System.out.println(" Done");
+
+        // Benchmark setRGB
+        System.out.print("Benchmarking setRGB method...");
+        long setRgbStart = System.nanoTime();
+        for (int iter = 0; iter < BENCHMARK_ITERATIONS; iter++) {
+            for (int y = 0; y < TEST_SIZE; y++) {
+                for (int x = 0; x < TEST_SIZE; x++) {
+                    image.setRGB(x, y, 0xFFFF0000);
+                }
+            }
+        }
+        long setRgbEnd = System.nanoTime();
+        double setRgbTime = (setRgbEnd - setRgbStart) / 1_000_000.0;
+        System.out.println(" Done");
+
+        // Benchmark DataBuffer access
+        System.out.print("Benchmarking DataBuffer access...");
+        long dataBufferStart = System.nanoTime();
+        for (int iter = 0; iter < BENCHMARK_ITERATIONS; iter++) {
+            int[] pixels = ((java.awt.image.DataBufferInt) image.getRaster().getDataBuffer()).getData();
+            for (int i = 0; i < pixels.length; i++) {
+                pixels[i] = 0xFFFF0000;
+            }
+        }
+        long dataBufferEnd = System.nanoTime();
+        double dataBufferTime = (dataBufferEnd - dataBufferStart) / 1_000_000.0;
+        System.out.println(" Done");
+
+        // Calculate results
+        double speedup = setRgbTime / dataBufferTime;
+        System.out.println();
+        System.out.println("RESULTS:");
+        System.out.println("  setRGB Time:        " + String.format("%.2f", setRgbTime) + " ms");
+        System.out.println("  DataBuffer Time:    " + String.format("%.2f", dataBufferTime) + " ms");
+        System.out.println("  Speedup:            " + String.format("%.1f", speedup) + "x");
+        System.out.println("  Status:             " + (speedup >= 10.0 ? "✓ EXPECTED" : "✗ BELOW EXPECTED"));
+        System.out.println();
+    }
+
+    /**
+     * Benchmark 2: 1D array vs 2D array traversal
+     * Expected result: 2-3x speedup with 1D array
+     */
+    private static void benchmarkArrayTraversal() {
+        System.out.println("┌──────────────────────────────────────────────────────────────┐");
+        System.out.println("│ BENCHMARK 2: 1D Array vs 2D Array Traversal                  │");
+        System.out.println("└──────────────────────────────────────────────────────────────┘");
+        System.out.println();
+
+        int size = 1000;
+        int[][] array2D = new int[size][size];
+        int[] array1D = new int[size * size];
+
+        // Warmup
+        System.out.print("Warming up...");
+        for (int i = 0; i < WARMUP_ITERATIONS; i++) {
+            // 2D array warmup
+            for (int y = 0; y < size; y++) {
+                for (int x = 0; x < size; x++) {
+                    array2D[x][y] = x + y;
+                }
+            }
+
+            // 1D array warmup
+            for (int i1 = 0; i1 < array1D.length; i1++) {
+                array1D[i1] = i1;
+            }
+        }
+        System.out.println(" Done");
+
+        // Benchmark 2D array
+        System.out.print("Benchmarking 2D array traversal...");
+        long array2DStart = System.nanoTime();
+        for (int iter = 0; iter < BENCHMARK_ITERATIONS; iter++) {
+            for (int y = 0; y < size; y++) {
+                for (int x = 0; x < size; x++) {
+                    array2D[x][y] = array2D[x][y] * 2;
+                }
+            }
+        }
+        long array2DEnd = System.nanoTime();
+        double array2DTime = (array2DEnd - array2DStart) / 1_000_000.0;
+        System.out.println(" Done");
+
+        // Benchmark 1D array
+        System.out.print("Benchmarking 1D array traversal...");
+        long array1DStart = System.nanoTime();
+        for (int iter = 0; iter < BENCHMARK_ITERATIONS; iter++) {
+            for (int i = 0; i < array1D.length; i++) {
+                array1D[i] = array1D[i] * 2;
+            }
+        }
+        long array1DEnd = System.nanoTime();
+        double array1DTime = (array1DEnd - array1DStart) / 1_000_000.0;
+        System.out.println(" Done");
+
+        // Calculate results
+        double speedup = array2DTime / array1DTime;
+        System.out.println();
+        System.out.println("RESULTS:");
+        System.out.println("  2D Array Time:      " + String.format("%.2f", array2DTime) + " ms");
+        System.out.println("  1D Array Time:      " + String.format("%.2f", array1DTime) + " ms");
+        System.out.println("  Speedup:            " + String.format("%.1f", speedup) + "x");
+        System.out.println("  Cache Efficiency:   " + (speedup >= 2.0 ? "✓ GOOD" : "✗ POOR"));
+        System.out.println();
+    }
+
+    /**
+     * Benchmark 3: Pre-computed colors vs runtime computation
+     * Expected result: 5x+ speedup with pre-computation
+     */
+    private static void benchmarkColorComputation() {
+        System.out.println("┌──────────────────────────────────────────────────────────────┐");
+        System.out.println("│ BENCHMARK 3: Pre-computed Colors vs Runtime Computation      │");
+        System.out.println("└──────────────────────────────────────────────────────────────┘");
+        System.out.println();
+
+        // Pre-compute colors
+        int[] preComputedColors = new int[1000];
+        for (int i = 0; i < 1000; i++) {
+            float hue = (i * 137.508f) % 360;
+            Color color = Color.getHSBColor(hue / 360f, 0.85f, 0.95f);
+            preComputedColors[i] = (0xFF << 24) | (color.getRed() << 16) |
+                                   (color.getGreen() << 8) | color.getBlue();
+        }
+
+        // Warmup
+        System.out.print("Warming up...");
+        for (int i = 0; i < WARMUP_ITERATIONS; i++) {
+            // Runtime computation warmup
+            for (int j = 0; j < 1000; j++) {
+                float hue = (j * 137.508f) % 360;
+                Color.getHSBColor(hue / 360f, 0.85f, 0.95f);
+            }
+
+            // Pre-computed warmup
+            for (int j = 0; j < 1000; j++) {
+                int color = preComputedColors[j];
+            }
+        }
+        System.out.println(" Done");
+
+        // Benchmark runtime computation
+        System.out.print("Benchmarking runtime color computation...");
+        long runtimeStart = System.nanoTime();
+        for (int iter = 0; iter < BENCHMARK_ITERATIONS; iter++) {
+            for (int i = 0; i < 100000; i++) {
+                float hue = (i * 137.508f) % 360;
+                Color color = Color.getHSBColor(hue / 360f, 0.85f, 0.95f);
+                int argb = (0xFF << 24) | (color.getRed() << 16) |
+                          (color.getGreen() << 8) | color.getBlue();
+            }
+        }
+        long runtimeEnd = System.nanoTime();
+        double runtimeTime = (runtimeEnd - runtimeStart) / 1_000_000.0;
+        System.out.println(" Done");
+
+        // Benchmark pre-computed
+        System.out.print("Benchmarking pre-computed colors...");
+        long precomputedStart = System.nanoTime();
+        for (int iter = 0; iter < BENCHMARK_ITERATIONS; iter++) {
+            for (int i = 0; i < 100000; i++) {
+                int color = preComputedColors[i % 1000];
+            }
+        }
+        long precomputedEnd = System.nanoTime();
+        double precomputedTime = (precomputedEnd - precomputedStart) / 1_000_000.0;
+        System.out.println(" Done");
+
+        // Calculate results
+        double speedup = runtimeTime / precomputedTime;
+        System.out.println();
+        System.out.println("RESULTS:");
+        System.out.println("  Runtime Time:       " + String.format("%.2f", runtimeTime) + " ms");
+        System.out.println("  Pre-computed Time:  " + String.format("%.2f", precomputedTime) + " ms");
+        System.out.println("  Speedup:            " + String.format("%.1f", speedup) + "x");
+        System.out.println("  Status:             " + (speedup >= 5.0 ? "✓ EXCELLENT" : "✗ NEEDS OPTIMIZATION"));
+        System.out.println();
+    }
+
+    /**
+     * Benchmark 4: Memory allocation overhead
+     */
+    private static void benchmarkMemoryAllocation() {
+        System.out.println("┌──────────────────────────────────────────────────────────────┐");
+        System.out.println("│ BENCHMARK 4: Memory Allocation Overhead                     │");
+        System.out.println("└──────────────────────────────────────────────────────────────┘");
+        System.out.println();
+
+        int pixelCount = TEST_SIZE * TEST_SIZE;
+
+        // Benchmark per-frame allocation
+        System.out.print("Benchmarking per-frame allocation...");
+        long allocStart = System.nanoTime();
+        for (int iter = 0; iter < BENCHMARK_ITERATIONS; iter++) {
+            int[] pixels = new int[pixelCount];
+            for (int i = 0; i < pixels.length; i++) {
+                pixels[i] = 0xFFFF0000;
+            }
+        }
+        long allocEnd = System.nanoTime();
+        double allocTime = (allocEnd - allocStart) / 1_000_000.0;
+        System.out.println(" Done");
+
+        // Benchmark reusing array
+        System.out.print("Benchmarking array reuse...");
+        int[] reusablePixels = new int[pixelCount];
+        long reuseStart = System.nanoTime();
+        for (int iter = 0; iter < BENCHMARK_ITERATIONS; iter++) {
+            for (int i = 0; i < reusablePixels.length; i++) {
+                reusablePixels[i] = 0xFFFF0000;
+            }
+        }
+        long reuseEnd = System.nanoTime();
+        double reuseTime = (reuseEnd - reuseStart) / 1_000_000.0;
+        System.out.println(" Done");
+
+        // Calculate results
+        double speedup = allocTime / reuseTime;
+        System.out.println();
+        System.out.println("RESULTS:");
+        System.out.println("  Per-frame Allocation: " + String.format("%.2f", allocTime) + " ms");
+        System.out.println("  Array Reuse:         " + String.format("%.2f", reuseTime) + " ms");
+        System.out.println("  Speedup:             " + String.format("%.1f", speedup) + "x");
+        System.out.println("  Memory Saved:        " + ((pixelCount * 4 * BENCHMARK_ITERATIONS) / 1024) + " KB");
+        System.out.println("  Status:              " + (speedup >= 1.5 ? "✓ GOOD" : "✗ MARGINAL"));
+        System.out.println();
+    }
+
+    /**
+     * Benchmark 5: Real-world rendering scenario
+     */
+    private static void benchmarkRealWorldScenario() {
+        System.out.println("┌──────────────────────────────────────────────────────────────┐");
+        System.out.println("│ BENCHMARK 5: Real-World Rendering Scenario                  │");
+        System.out.println("└──────────────────────────────────────────────────────────────┘");
+        System.out.println();
+
+        // Create simulation world
+        int worldSize = 200;
+        Tile[][] world = new Tile[worldSize][worldSize];
+        for (int x = 0; x < worldSize; x++) {
+            for (int y = 0; y < worldSize; y++) {
+                world[x][y] = new Tile(Tile.Type.DIRT);
+            }
+        }
+
+        // Create ants
+        List<Ant> ants = new ArrayList<>();
+        Random random = new Random();
+        for (int i = 0; i < 1000; i++) {
+            int x = random.nextInt(worldSize);
+            int y = random.nextInt(worldSize);
+            Ant ant = new Ant(x, y, null);
+            ant.carryingFood = random.nextBoolean();
+            ants.add(ant);
+        }
+
+        // Create renderer
+        HighPerformanceRenderer renderer = new HighPerformanceRenderer();
+        renderer.initialize(800, 800, 4);
+
+        // Warmup
+        System.out.print("Warming up...");
+        for (int i = 0; i < WARMUP_ITERATIONS; i++) {
+            renderer.renderFrame(world, ants, new ArrayList<>(), 4);
+        }
+        System.out.println(" Done");
+
+        // Benchmark rendering
+        System.out.print("Benchmarking real-world rendering...");
+        long renderStart = System.nanoTime();
+        int frames = 0;
+        long benchmarkStart = System.currentTimeMillis();
+
+        while (System.currentTimeMillis() - benchmarkStart < 2000) { // Run for 2 seconds
+            renderer.renderFrame(world, ants, new ArrayList<>(), 4);
+            frames++;
+        }
+
+        long renderEnd = System.nanoTime();
+        double totalTime = (renderEnd - renderStart) / 1_000_000.0;
+        double avgFrameTime = totalTime / frames;
+        double fps = 1000.0 / avgFrameTime;
+
+        System.out.println(" Done");
+
+        System.out.println();
+        System.out.println("RESULTS:");
+        System.out.println("  Total Frames:       " + frames);
+        System.out.println("  Total Time:         " + String.format("%.2f", totalTime) + " ms");
+        System.out.println("  Avg Frame Time:     " + String.format("%.2f", avgFrameTime) + " ms");
+        System.out.println("  Estimated FPS:      " + String.format("%.1f", fps));
+        System.out.println("  Ant Count:          " + ants.size());
+        System.out.println("  World Size:         " + worldSize + "x" + worldSize);
+        System.out.println("  Status:             " + (fps >= 60.0 ? "✓ TARGET MET" : "✗ BELOW TARGET"));
+        System.out.println();
+
+        // Print scaling projection
+        System.out.println("SCALING PROJECTION:");
+        System.out.println("  Current: " + ants.size() + " ants @ " + String.format("%.1f", fps) + " FPS");
+        System.out.println("  1000 ants:  ~" + String.format("%.0f", fps * 1000.0 / ants.size()) + " FPS");
+        System.out.println("  5000 ants:  ~" + String.format("%.0f", fps * 5000.0 / ants.size()) + " FPS");
+        System.out.println("  10000 ants: ~" + String.format("%.0f", fps * 10000.0 / ants.size()) + " FPS");
+        System.out.println();
+    }
+}

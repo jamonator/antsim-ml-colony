@@ -1,0 +1,281 @@
+import java.awt.Point;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * AntBehaviorDemo - Demonstration of realistic ant behavior system
+ *
+ * This class demonstrates the emergent capabilities of the ant behavior system
+ * through controlled scenarios and experiments.
+ *
+ * Based on research into ant colony simulations and emergent design principles.
+ */
+public class AntBehaviorDemo {
+
+    public static void main(String[] args) {
+        System.out.println("=== Realistic Ant Behavior System Demo ===\n");
+
+        // Demo 1: Individual ant behavior
+        demonstrateIndividualBehavior();
+
+        // Demo 2: Colony emergence
+        demonstrateColonyEmergence();
+
+        // Demo 3: Trail formation
+        demonstrateTrailFormation();
+
+        // Demo 4: Dual pheromone system
+        demonstrateDualPheromoneSystem();
+
+        System.out.println("\n=== Demo Complete ===");
+    }
+
+    /**
+     * Demo 1: Individual ant behavior and state transitions
+     */
+    private static void demonstrateIndividualBehavior() {
+        System.out.println("Demo 1: Individual Ant Behavior");
+        System.out.println("================================");
+
+        // Create a mock nest location
+        Point nestLocation = new Point(50, 50);
+
+        // Create ant behavior system
+        AntBehaviorSystem behaviorSystem = new AntBehaviorSystem(nestLocation);
+
+        System.out.println("Initial state: " + behaviorSystem.getCurrentState());
+        System.out.println("Initial energy: " + behaviorSystem.getEnergy());
+        System.out.println("Initial movement: " + behaviorSystem.getCurrentMovement());
+
+        // Simulate state transitions
+        System.out.println("\nSimulating behavior updates:");
+        for (int i = 0; i < 20; i++) {
+            // Create mock context
+            MockAgentContext context = new MockAgentContext();
+
+            // Update behavior
+            behaviorSystem.updateBehavior(context);
+
+            if (i % 5 == 0) {
+                System.out.println("Step " + i + ": State=" + behaviorSystem.getCurrentState() +
+                    ", Energy=" + String.format("%.1f", behaviorSystem.getEnergy()) +
+                    ", Movement=" + behaviorSystem.getCurrentMovement());
+            }
+
+            // Simulate finding food at step 10
+            if (i == 10) {
+                context.setHasFood(true);
+                System.out.println("  -> Food found!");
+            }
+        }
+
+        System.out.println("\nFinal state: " + behaviorSystem.getCurrentState());
+        System.out.println("Final energy: " + String.format("%.1f", behaviorSystem.getEnergy()));
+        System.out.println();
+    }
+
+    /**
+     * Demo 2: Colony-level emergent behaviors
+     */
+    private static void demonstrateColonyEmergence() {
+        System.out.println("Demo 2: Colony Emergence");
+        System.out.println("========================");
+
+        // Create colony manager
+        Point nestLocation = new Point(50, 50);
+        Nest nest = new Nest(50, 50, 20, 20);
+        AntColonyManager colonyManager = new AntColonyManager(nestLocation, nest);
+
+        System.out.println("Initial colony state: " + colonyManager.getCurrentColonyState());
+        System.out.println("Initial colony size: " + colonyManager.getColonySize());
+
+        // Simulate colony growth and state changes
+        System.out.println("\nSimulating colony development:");
+        for (int size = 5; size <= 50; size += 5) {
+            // Add ants
+            for (int i = 0; i < 5; i++) {
+                Point antPos = new Point(50, 50);
+                MockPathfinder pathfinder = new MockPathfinder(50, 50);
+                RealisticAnt ant = new RealisticAnt(50, 50, pathfinder);
+                colonyManager.addForager(ant);
+            }
+
+            // Update colony
+            MockEnhancedTile[][] world = createMockWorld();
+            colonyManager.updateColony(world);
+
+            System.out.println("Colony size: " + size + " | State: " +
+                colonyManager.getCurrentColonyState() + " | Avg Energy: " +
+                String.format("%.1f", colonyManager.getAverageEnergy()));
+
+            // Simulate food collection
+            if (size == 15) {
+                System.out.println("  -> First trails established!");
+            }
+            if (size == 30) {
+                System.out.println("  -> Colony thriving, considering expansion");
+            }
+        }
+
+        System.out.println("\nColony Report:");
+        System.out.println(colonyManager.getColonyReport());
+        System.out.println();
+    }
+
+    /**
+     * Demo 3: Trail formation dynamics
+     */
+    private static void demonstrateTrailFormation() {
+        System.out.println("Demo 3: Trail Formation Dynamics");
+        System.out.println("================================");
+
+        // Create colony manager
+        Point nestLocation = new Point(50, 50);
+        Nest nest = new Nest(50, 50, 20, 20);
+        AntColonyManager colonyManager = new AntColonyManager(nestLocation, nest);
+
+        System.out.println("Simulating trail formation:");
+
+        // Register first trail (food discovery)
+        Point foodLocation1 = new Point(30, 70);
+        colonyManager.registerTrail(1, foodLocation1);
+        System.out.println("Trail 1 established to (" + foodLocation1.x + "," + foodLocation1.y + ")");
+
+        // Register second trail (another food source)
+        Point foodLocation2 = new Point(70, 30);
+        colonyManager.registerTrail(2, foodLocation2);
+        System.out.println("Trail 2 established to (" + foodLocation2.x + "," + foodLocation2.y + ")");
+
+        // Register third trail (distant food)
+        Point foodLocation3 = new Point(80, 80);
+        colonyManager.registerTrail(3, foodLocation3);
+        System.out.println("Trail 3 established to (" + foodLocation3.x + "," + foodLocation3.y + ")");
+
+        System.out.println("\nActive trails: " + colonyManager.getActiveTrailCount());
+        System.out.println("Colony state: " + colonyManager.getCurrentColonyState());
+        System.out.println("Recruitment threshold: " + colonyManager.getRecruitmentThreshold());
+        System.out.println();
+    }
+
+    /**
+     * Demo 4: Dual pheromone system
+     */
+    private static void demonstrateDualPheromoneSystem() {
+        System.out.println("Demo 4: Dual-Pheromone System");
+        System.out.println("==============================");
+
+        // Create enhanced tile
+        EnhancedTile tile = new EnhancedTile(EnhancedTile.Type.TUNNEL);
+
+        System.out.println("Initial pheromone levels:");
+        System.out.println("  TO_FOOD: " + tile.getPheromone(AntBehaviorSystem.PheromoneType.TO_FOOD));
+        System.out.println("  TO_NEST: " + tile.getPheromone(AntBehaviorSystem.PheromoneType.TO_NEST));
+
+        // Deposit TO_FOOD pheromone (returning ant)
+        System.out.println("\nDepositing TO_FOOD pheromone (returning ant):");
+        tile.addPheromone(AntBehaviorSystem.PheromoneType.TO_FOOD, 20.0);
+        System.out.println("  TO_FOOD: " + tile.getPheromone(AntBehaviorSystem.PheromoneType.TO_FOOD));
+        System.out.println("  TO_NEST: " + tile.getPheromone(AntBehaviorSystem.PheromoneType.TO_NEST));
+
+        // Deposit TO_NEST pheromone (exploring ant)
+        System.out.println("\nDepositing TO_NEST pheromone (exploring ant):");
+        tile.addPheromone(AntBehaviorSystem.PheromoneType.TO_NEST, 10.0);
+        System.out.println("  TO_FOOD: " + tile.getPheromone(AntBehaviorSystem.PheromoneType.TO_FOOD));
+        System.out.println("  TO_NEST: " + tile.getPheromone(AntBehaviorSystem.PheromoneType.TO_NEST));
+
+        // Simulate evaporation
+        System.out.println("\nSimulating evaporation (5 steps):");
+        for (int i = 0; i < 5; i++) {
+            tile.decayTrail();
+            System.out.println("Step " + (i + 1) + ": TO_FOOD=" +
+                String.format("%.1f", tile.getPheromone(AntBehaviorSystem.PheromoneType.TO_FOOD)) +
+                ", TO_NEST=" +
+                String.format("%.1f", tile.getPheromone(AntBehaviorSystem.PheromoneType.TO_NEST)));
+        }
+
+        System.out.println("\nPheromone info: " + tile.getPheromoneInfo());
+        System.out.println();
+    }
+
+    /**
+     * Helper methods to create mock objects for demo
+     */
+    private static MockEnhancedTile[][] createMockWorld() {
+        MockEnhancedTile[][] world = new MockEnhancedTile[100][100];
+        for (int x = 0; x < 100; x++) {
+            for (int y = 0; y < 100; y++) {
+                world[x][y] = new MockEnhancedTile();
+            }
+        }
+        return world;
+    }
+
+    // Mock classes for demonstration
+    static class MockAgentContext implements AntBehaviorSystem.AgentContext {
+        private boolean hasFood = false;
+
+        @Override
+        public Point getCurrentPosition() {
+            return new Point(50, 50);
+        }
+
+        @Override
+        public List<Point> getNeighborPositions() {
+            List<Point> neighbors = new ArrayList<>();
+            neighbors.add(new Point(51, 50));
+            neighbors.add(new Point(49, 50));
+            neighbors.add(new Point(50, 51));
+            neighbors.add(new Point(50, 49));
+            return neighbors;
+        }
+
+        @Override
+        public double getPheromoneStrength(Point location) {
+            return 0;
+        }
+
+        @Override
+        public double getMaxPheromoneStrength() {
+            return 0;
+        }
+
+        @Override
+        public boolean hasFood() {
+            return hasFood;
+        }
+
+        @Override
+        public boolean isNearFood() {
+            return false;
+        }
+
+        @Override
+        public boolean attemptMove(int x, int y) {
+            return true;
+        }
+
+        @Override
+        public void depositPheromone(Point location, AntBehaviorSystem.PheromoneType type, double amount) {
+        }
+
+        @Override
+        public void depositFood() {
+        }
+
+        public void setHasFood(boolean value) {
+            this.hasFood = value;
+        }
+    }
+
+    static class MockPathfinder extends AntPathfinder {
+        public MockPathfinder(int nestX, int nestY) {
+            super(nestX, nestY);
+        }
+    }
+
+    static class MockEnhancedTile extends EnhancedTile {
+        public MockEnhancedTile() {
+            super(Type.TUNNEL);
+        }
+    }
+}

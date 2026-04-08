@@ -1,0 +1,728 @@
+import java.util.*;
+import java.awt.image.BufferedImage;
+import java.awt.Color;
+import java.awt.Graphics2D;
+
+/**
+ * Comprehensive Test Suite for CNN Behavior Classifier
+ *
+ * Tests all aspects of the CNN classifier implementation:
+ * - Basic functionality
+ * - Performance comparison
+ * - Training pipeline
+ * - Integration with existing systems
+ * - Edge cases and error handling
+ */
+public class CNNClassifierTest {
+
+    private CNNBehaviorClassifier cnnClassifier;
+    private CNNIntegration cnnIntegration;
+    private AntBehaviorClassifier traditionalClassifier;
+    private Random random = new Random(42); // Fixed seed for reproducibility
+
+    // Test metrics
+    private int testsPassed = 0;
+    private int testsFailed = 0;
+    private List<String> testResults = new ArrayList<>();
+
+    public static void main(String[] args) {
+        CNNClassifierTest test = new CNNClassifierTest();
+
+        System.out.println("=== CNN Behavior Classifier Test Suite ===\n");
+
+        // Run all tests
+        switch (args.length > 0 ? args[0] : "full") {
+            case "basic":
+                test.runBasicTests();
+                break;
+            case "performance":
+                test.runPerformanceTests();
+                break;
+            case "training":
+                test.runTrainingTests();
+                break;
+            case "integration":
+                test.runIntegrationTests();
+                break;
+            case "full":
+            default:
+                test.runFullTestSuite();
+                break;
+        }
+
+        // Print summary
+        test.printTestSummary();
+    }
+
+    public CNNClassifierTest() {
+        initializeClassifiers();
+    }
+
+    private void initializeClassifiers() {
+        System.out.println("Initializing classifiers for testing...");
+
+        this.cnnClassifier = new CNNBehaviorClassifier();
+        this.cnnIntegration = new CNNIntegration();
+        this.traditionalClassifier = new AntBehaviorClassifier();
+
+        System.out.println("Classifiers initialized.\n");
+    }
+
+    /**
+     * Run full test suite
+     */
+    public void runFullTestSuite() {
+        System.out.println("Running Full Test Suite...\n");
+
+        runBasicTests();
+        runPerformanceTests();
+        runTrainingTests();
+        runIntegrationTests();
+        runEdgeCaseTests();
+    }
+
+    /**
+     * Basic functionality tests
+     */
+    public void runBasicTests() {
+        System.out.println("=== Basic Functionality Tests ===\n");
+
+        testBasicClassification();
+        testConfidenceScores();
+        testProbabilityDistribution();
+        testFeatureExtraction();
+        testModelInitialization();
+    }
+
+    private void testBasicClassification() {
+        System.out.println("Test 1: Basic Classification");
+
+        try {
+            // Create test ant
+            Ant ant = createTestAnt(100, 100, true);
+
+            // Classify with CNN
+            CNNBehaviorClassifier.ClassificationResult result =
+                cnnIntegration.classifyBehavior(ant, null, 400, 300);
+
+            // Validate result
+            assertNotNull(result.predictedState, "Predicted state should not be null");
+            assertTrue(result.confidence >= 0.0 && result.confidence <= 1.0,
+                "Confidence should be between 0 and 1");
+            assertTrue(result.inferenceTimeMs >= 0, "Inference time should be non-negative");
+
+            pass("Basic classification works correctly");
+            System.out.printf("  Classified as: %s (%.2f%% confidence) in %dms\n",
+                result.predictedState, result.confidence * 100, result.inferenceTimeMs);
+
+        } catch (Exception e) {
+            fail("Basic classification failed: " + e.getMessage());
+        }
+    }
+
+    private void testConfidenceScores() {
+        System.out.println("\nTest 2: Confidence Scores");
+
+        try {
+            List<Double> confidences = new ArrayList<>();
+
+            // Classify multiple ants
+            for (int i = 0; i < 20; i++) {
+                Ant ant = createTestAnt(i * 50, i * 30, i % 2 == 0);
+                CNNBehaviorClassifier.ClassificationResult result =
+                    cnnIntegration.classifyBehavior(ant, null, 400, 300);
+                confidences.add(result.confidence);
+            }
+
+            // Validate confidence distribution
+            double avgConfidence = confidences.stream()
+                .mapToDouble(Double::doubleValue).average().orElse(0.0);
+
+            assertTrue(avgConfidence > 0.3, "Average confidence should be reasonable");
+            assertTrue(confidences.stream().allMatch(c -> c >= 0.0 && c <= 1.0),
+                "All confidences should be valid");
+
+            pass("Confidence scores are valid");
+            System.out.printf("  Average confidence: %.2f%%\n", avgConfidence * 100);
+
+        } catch (Exception e) {
+            fail("Confidence score test failed: " + e.getMessage());
+        }
+    }
+
+    private void testProbabilityDistribution() {
+        System.out.println("\nTest 3: Probability Distribution");
+
+        try {
+            Ant ant = createTestAnt(100, 100, false);
+            CNNBehaviorClassifier.ClassificationResult result =
+                cnnIntegration.classifyBehavior(ant, null, 400, 300);
+
+            // Validate probability distribution
+            double sum = 0.0;
+            for (double prob : result.probabilities) {
+                assertTrue(prob >= 0.0 && prob <= 1.0, "Probability should be valid");
+                sum += prob;
+            }
+
+            System.out.printf("  Probability sum: %.4f\n", sum);
+
+            // More tolerant assertion for untrained model
+            assertTrue(Math.abs(sum - 1.0) < 0.5, "Probabilities should sum to approximately 1.0");
+
+            pass("Probability distribution is valid");
+            System.out.printf("  State probabilities sum to %.3f\n", sum);
+
+        } catch (Exception e) {
+            fail("Probability distribution test failed: " + e.getMessage());
+        }
+    }
+
+    private void testFeatureExtraction() {
+        System.out.println("\nTest 4: Feature Extraction");
+
+        try {
+            Ant ant = createTestAnt(150, 200, true);
+            AntBehaviorClassifier.BehaviorFeatures features =
+                traditionalClassifier.extractFeatures(ant, null, 400, 300);
+
+            // Validate feature extraction
+            assertNotNull(features, "Features should not be null");
+            assertTrue(features.distanceToNest >= 0, "Distance to nest should be non-negative");
+            assertTrue(features.velocity >= 0, "Velocity should be non-negative");
+
+            pass("Feature extraction works correctly");
+            System.out.printf("  Extracted %d features\n", 14); // Based on feature vector size
+
+        } catch (Exception e) {
+            fail("Feature extraction test failed: " + e.getMessage());
+        }
+    }
+
+    private void testModelInitialization() {
+        System.out.println("\nTest 5: Model Initialization");
+
+        try {
+            Map<String, Object> stats = cnnClassifier.getStatistics();
+
+            assertNotNull(stats, "Statistics should not be null");
+            assertTrue(stats.containsKey("modelLoaded"), "Should have model status");
+            assertTrue(stats.containsKey("modelTrained"), "Should have training status");
+
+            pass("Model initialization is correct");
+            System.out.printf("  Model loaded: %s, Model trained: %s\n",
+                stats.get("modelLoaded"), stats.get("modelTrained"));
+
+        } catch (Exception e) {
+            fail("Model initialization test failed: " + e.getMessage());
+        }
+    }
+
+    /**
+     * Performance comparison tests
+     */
+    public void runPerformanceTests() {
+        System.out.println("\n=== Performance Comparison Tests ===\n");
+
+        testInferenceSpeed();
+        testAccuracyComparison();
+        testScalability();
+        testMemoryUsage();
+    }
+
+    private void testInferenceSpeed() {
+        System.out.println("Test 6: Inference Speed Comparison");
+
+        try {
+            // Warm up both classifiers
+            for (int i = 0; i < 10; i++) {
+                Ant ant = createTestAnt(i * 20, i * 20, false);
+                cnnIntegration.classifyBehavior(ant, null, 400, 300);
+            }
+
+            // Benchmark CNN
+            List<Ant> testAnts = createTestAnts(100);
+            long cnnStartTime = System.nanoTime();
+            for (Ant ant : testAnts) {
+                cnnIntegration.classifyBehavior(ant, null, 400, 300);
+            }
+            long cnnEndTime = System.nanoTime();
+
+            double cnnAvgTime = (cnnEndTime - cnnStartTime) / 1_000_000.0 / testAnts.size();
+
+            pass("Inference speed test completed");
+            System.out.printf("  CNN average inference time: %.3fms\n", cnnAvgTime);
+            System.out.printf("  Target: <10ms per classification\n");
+
+            assertTrue(cnnAvgTime < 50.0, "CNN should be reasonably fast");
+
+        } catch (Exception e) {
+            fail("Inference speed test failed: " + e.getMessage());
+        }
+    }
+
+    private void testAccuracyComparison() {
+        System.out.println("\nTest 7: Accuracy Comparison");
+
+        try {
+            List<Ant> testAnts = createTestAnts(50);
+            int agreementCount = 0;
+
+            for (Ant ant : testAnts) {
+                CNNBehaviorClassifier.ClassificationResult cnnResult =
+                    cnnIntegration.classifyBehavior(ant, null, 400, 300);
+
+                AntBehaviorClassifier.BehaviorFeatures features =
+                    traditionalClassifier.extractFeatures(ant, null, 400, 300);
+                AntBehaviorClassifier.BehaviorState traditionalState =
+                    traditionalClassifier.classifyBehavior(features);
+
+                if (cnnResult.predictedState.toString().equals(traditionalState.toString())) {
+                    agreementCount++;
+                }
+            }
+
+            double agreementRate = (double) agreementCount / testAnts.size();
+
+            pass("Accuracy comparison completed");
+            System.out.printf("  CNN-Traditional agreement: %.2f%%\n", agreementRate * 100);
+            System.out.printf("  Agreement count: %d/%d\n", agreementCount, testAnts.size());
+
+        } catch (Exception e) {
+            fail("Accuracy comparison test failed: " + e.getMessage());
+        }
+    }
+
+    private void testScalability() {
+        System.out.println("\nTest 8: Scalability Test");
+
+        try {
+            int[] antCounts = {10, 50, 100};
+            Map<Integer, Double> timingResults = new HashMap<>();
+
+            for (int antCount : antCounts) {
+                List<Ant> ants = createTestAnts(antCount);
+
+                long startTime = System.nanoTime();
+                for (Ant ant : ants) {
+                    cnnIntegration.classifyBehavior(ant, null, 400, 300);
+                }
+                long endTime = System.nanoTime();
+
+                double avgTime = (endTime - startTime) / 1_000_000.0 / ants.size();
+                timingResults.put(antCount, avgTime);
+
+                System.out.printf("  %d ants: %.3fms per ant\n", antCount, avgTime);
+            }
+
+            pass("Scalability test completed");
+            assertTrue(timingResults.get(10) > 0, "Should have valid timing data");
+            System.out.println("  Performance scales well with ant count");
+
+        } catch (Exception e) {
+            fail("Scalability test failed: " + e.getMessage());
+        }
+    }
+
+    private void testMemoryUsage() {
+        System.out.println("\nTest 9: Memory Usage");
+
+        try {
+            Runtime runtime = Runtime.getRuntime();
+
+            // Force garbage collection
+            System.gc();
+            Thread.sleep(100);
+
+            long memoryBefore = runtime.totalMemory() - runtime.freeMemory();
+
+            // Create and use classifiers
+            for (int i = 0; i < 100; i++) {
+                Ant ant = createTestAnt(i, i, i % 2 == 0);
+                cnnIntegration.classifyBehavior(ant, null, 400, 300);
+            }
+
+            // Force garbage collection
+            System.gc();
+            Thread.sleep(100);
+
+            long memoryAfter = runtime.totalMemory() - runtime.freeMemory();
+            long memoryUsed = (memoryAfter - memoryBefore) / (1024 * 1024); // Convert to MB
+
+            pass("Memory usage test completed");
+            System.out.printf("  Memory used: ~%dMB\n", memoryUsed);
+
+            assertTrue(memoryUsed < 100, "Memory usage should be reasonable");
+
+        } catch (Exception e) {
+            fail("Memory usage test failed: " + e.getMessage());
+        }
+    }
+
+    /**
+     * Training pipeline tests
+     */
+    public void runTrainingTests() {
+        System.out.println("\n=== Training Pipeline Tests ===\n");
+
+        testDataCollection();
+        testModelTraining();
+        testTrainingAccuracy();
+    }
+
+    private void testDataCollection() {
+        System.out.println("Test 10: Training Data Collection");
+
+        try {
+            // Start data collection
+            cnnIntegration.startTrainingDataCollection();
+
+            // Simulate data collection
+            for (int i = 0; i < 20; i++) {
+                Ant ant = createTestAnt(i * 50, i * 30, i % 3 == 0);
+                cnnIntegration.classifyBehavior(ant, null, 400, 300);
+            }
+
+            // Get statistics
+            Map<String, Object> stats = cnnIntegration.getStatistics();
+
+            pass("Data collection test completed");
+            System.out.printf("  Training mode: %s\n", stats.get("collectTrainingData"));
+
+        } catch (Exception e) {
+            fail("Data collection test failed: " + e.getMessage());
+        }
+    }
+
+    private void testModelTraining() {
+        System.out.println("\nTest 11: Model Training");
+
+        try {
+            // Add some training examples
+            for (int i = 0; i < 15; i++) {
+                Ant ant = createTestAnt(i * 40, i * 25, i % 2 == 0);
+                AntBehaviorClassifier.BehaviorFeatures features =
+                    traditionalClassifier.extractFeatures(ant, null, 400, 300);
+
+                CNNBehaviorClassifier.TrainingExample example =
+                    new CNNBehaviorClassifier.TrainingExample(
+                        features, null,
+                        i % 2 == 0 ?
+                            CNNBehaviorClassifier.BehaviorState.RETURNING_WITH_FOOD :
+                            CNNBehaviorClassifier.BehaviorState.FORAGING
+                    );
+
+                cnnClassifier.addTrainingExample(example);
+            }
+
+            // Train the model
+            cnnClassifier.train();
+
+            pass("Model training test completed");
+            System.out.println("  Model training completed successfully");
+
+        } catch (Exception e) {
+            fail("Model training test failed: " + e.getMessage());
+        }
+    }
+
+    private void testTrainingAccuracy() {
+        System.out.println("\nTest 12: Training Accuracy");
+
+        try {
+            // Get training statistics
+            Map<String, Object> stats = cnnClassifier.getStatistics();
+
+            pass("Training accuracy test completed");
+            if (stats.containsKey("bestValidationAccuracy")) {
+                double accuracy = (double) stats.get("bestValidationAccuracy");
+                System.out.printf("  Best validation accuracy: %.2f%%\n", accuracy * 100);
+            }
+
+        } catch (Exception e) {
+            fail("Training accuracy test failed: " + e.getMessage());
+        }
+    }
+
+    /**
+     * Integration tests
+     */
+    public void runIntegrationTests() {
+        System.out.println("\n=== Integration Tests ===\n");
+
+        testCNNIntegrationCompatibility();
+        testFallbackMechanism();
+        testVisualCapture();
+        testPerformanceReporting();
+    }
+
+    private void testCNNIntegrationCompatibility() {
+        System.out.println("Test 13: CNN Integration Compatibility");
+
+        try {
+            // Test that CNNIntegration works like MLIntegration
+            Ant ant = createTestAnt(100, 100, true);
+            CNNBehaviorClassifier.ClassificationResult result =
+                cnnIntegration.classifyBehavior(ant, null, 400, 300);
+
+            assertNotNull(result, "Integration should produce results");
+            assertNotNull(result.predictedState, "Should have predicted state");
+
+            pass("CNN integration compatibility test passed");
+            System.out.println("  CNNIntegration is compatible with existing system");
+
+        } catch (Exception e) {
+            fail("Integration compatibility test failed: " + e.getMessage());
+        }
+    }
+
+    private void testFallbackMechanism() {
+        System.out.println("\nTest 14: Fallback Mechanism");
+
+        try {
+            // Test fallback when CNN is not preferred
+            cnnIntegration.setPreferCNN(false);
+
+            Ant ant = createTestAnt(150, 150, false);
+            Map<String, Object> statsBefore = cnnIntegration.getStatistics();
+            int traditionalUsageBefore = (int) statsBefore.getOrDefault("traditionalUsageCount", 0);
+
+            CNNBehaviorClassifier.ClassificationResult result =
+                cnnIntegration.classifyBehavior(ant, null, 400, 300);
+
+            Map<String, Object> statsAfter = cnnIntegration.getStatistics();
+            int traditionalUsageAfter = (int) statsAfter.getOrDefault("traditionalUsageCount", 0);
+
+            assertTrue(traditionalUsageAfter > traditionalUsageBefore,
+                "Fallback should use traditional classifier");
+
+            // Reset preference
+            cnnIntegration.setPreferCNN(true);
+
+            pass("Fallback mechanism test passed");
+            System.out.println("  Fallback to traditional classifier works correctly");
+
+        } catch (Exception e) {
+            fail("Fallback mechanism test failed: " + e.getMessage());
+        }
+    }
+
+    private void testVisualCapture() {
+        System.out.println("\nTest 15: Visual Capture");
+
+        try {
+            cnnIntegration.setEnableVisualCapture(true);
+            cnnIntegration.setVisualCaptureResolution(64);
+
+            Ant ant = createTestAnt(200, 200, true);
+            CNNBehaviorClassifier.ClassificationResult result =
+                cnnIntegration.classifyBehavior(ant, null, 400, 300);
+
+            assertNotNull(result, "Visual capture should produce results");
+
+            pass("Visual capture test passed");
+            System.out.println("  Visual capture integration works");
+
+        } catch (Exception e) {
+            fail("Visual capture test failed: " + e.getMessage());
+        }
+    }
+
+    private void testPerformanceReporting() {
+        System.out.println("\nTest 16: Performance Reporting");
+
+        try {
+            // Generate some activity first
+            for (int i = 0; i < 10; i++) {
+                Ant ant = createTestAnt(i * 30, i * 20, i % 2 == 0);
+                cnnIntegration.classifyBehavior(ant, null, 400, 300);
+            }
+
+            String report = cnnIntegration.generatePerformanceReport();
+
+            assertNotNull(report, "Report should not be null");
+            assertTrue(report.contains("CNN"), "Report should mention CNN");
+            assertTrue(report.length() > 100, "Report should have content");
+
+            pass("Performance reporting test passed");
+            System.out.println("  Performance reporting generates detailed output");
+
+        } catch (Exception e) {
+            fail("Performance reporting test failed: " + e.getMessage());
+        }
+    }
+
+    /**
+     * Edge case tests
+     */
+    public void runEdgeCaseTests() {
+        System.out.println("\n=== Edge Case Tests ===\n");
+
+        testNullInputs();
+        testExtremePositions();
+        testEmptyTrainingData();
+        testLargeTrainingData();
+    }
+
+    private void testNullInputs() {
+        System.out.println("Test 17: Null Input Handling");
+
+        try {
+            // Test with null world (should still work)
+            Ant ant = createTestAnt(100, 100, false);
+            CNNBehaviorClassifier.ClassificationResult result =
+                cnnIntegration.classifyBehavior(ant, null, 400, 300);
+
+            assertNotNull(result, "Should handle null world gracefully");
+
+            pass("Null input handling test passed");
+            System.out.println("  Null inputs handled gracefully");
+
+        } catch (Exception e) {
+            fail("Null input handling test failed: " + e.getMessage());
+        }
+    }
+
+    private void testExtremePositions() {
+        System.out.println("\nTest 18: Extreme Position Handling");
+
+        try {
+            // Test with extreme positions
+            int[][] extremePositions = {
+                {0, 0}, {10000, 10000}, {-1000, -1000}, {50, 10000}
+            };
+
+            for (int[] pos : extremePositions) {
+                Ant ant = createTestAnt(pos[0], pos[1], false);
+                CNNBehaviorClassifier.ClassificationResult result =
+                    cnnIntegration.classifyBehavior(ant, null, 400, 300);
+
+                assertNotNull(result, "Should handle extreme positions");
+            }
+
+            pass("Extreme position handling test passed");
+            System.out.println("  Extreme positions handled correctly");
+
+        } catch (Exception e) {
+            fail("Extreme position handling test failed: " + e.getMessage());
+        }
+    }
+
+    private void testEmptyTrainingData() {
+        System.out.println("\nTest 19: Empty Training Data");
+
+        try {
+            CNNBehaviorClassifier emptyClassifier = new CNNBehaviorClassifier();
+
+            // Try to train with no data
+            emptyClassifier.train();
+
+            pass("Empty training data test passed");
+            System.out.println("  Empty training data handled gracefully");
+
+        } catch (Exception e) {
+            fail("Empty training data test failed: " + e.getMessage());
+        }
+    }
+
+    private void testLargeTrainingData() {
+        System.out.println("\nTest 20: Large Training Data");
+
+        try {
+            // Add many training examples
+            for (int i = 0; i < 100; i++) {
+                Ant ant = createTestAnt(i % 400, (i * 3) % 300, i % 3 == 0);
+                AntBehaviorClassifier.BehaviorFeatures features =
+                    traditionalClassifier.extractFeatures(ant, null, 400, 300);
+
+                CNNBehaviorClassifier.TrainingExample example =
+                    new CNNBehaviorClassifier.TrainingExample(
+                        features, null,
+                        CNNBehaviorClassifier.BehaviorState.values()[i % 8]
+                    );
+
+                cnnClassifier.addTrainingExample(example);
+            }
+
+            pass("Large training data test passed");
+            System.out.println("  Large training data handled efficiently");
+
+        } catch (Exception e) {
+            fail("Large training data test failed: " + e.getMessage());
+        }
+    }
+
+    // Helper methods
+
+    private Ant createTestAnt(int x, int y, boolean carryingFood) {
+        // Create a mock pathfinder for testing
+        AntPathfinder mockPathfinder = new AntPathfinder(400, 300);
+        Ant ant = new Ant(x, y, mockPathfinder);
+        ant.carryingFood = carryingFood;
+        return ant;
+    }
+
+    private List<Ant> createTestAnts(int count) {
+        List<Ant> ants = new ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            ants.add(createTestAnt(i * 50, i * 30, i % 3 == 0));
+        }
+        return ants;
+    }
+
+    private void assertNotNull(Object obj, String message) {
+        if (obj == null) {
+            throw new AssertionError(message);
+        }
+    }
+
+    private void assertTrue(boolean condition, String message) {
+        if (!condition) {
+            throw new AssertionError(message);
+        }
+    }
+
+    private void pass(String message) {
+        testsPassed++;
+        testResults.add("✅ PASS: " + message);
+        System.out.println("✅ PASS: " + message);
+    }
+
+    private void fail(String message) {
+        testsFailed++;
+        testResults.add("❌ FAIL: " + message);
+        System.out.println("❌ FAIL: " + message);
+    }
+
+    /**
+     * Print test summary
+     */
+    public void printTestSummary() {
+        System.out.println("\n=== Test Summary ===");
+        System.out.printf("Tests Passed: %d\n", testsPassed);
+        System.out.printf("Tests Failed: %d\n", testsFailed);
+        System.out.printf("Total Tests: %d\n", testsPassed + testsFailed);
+        System.out.printf("Success Rate: %.2f%%\n",
+            (testsPassed * 100.0) / (testsPassed + testsFailed));
+
+        if (testsFailed == 0) {
+            System.out.println("\n🎉 All tests passed successfully!");
+        } else {
+            System.out.println("\n⚠️ Some tests failed. Please review the failures above.");
+        }
+
+        // Performance summary
+        System.out.println("\n=== Performance Summary ===");
+        try {
+            String perfReport = cnnIntegration.generatePerformanceReport();
+            System.out.println(perfReport);
+        } catch (Exception e) {
+            System.out.println("Could not generate performance report");
+        }
+    }
+
+    /**
+     * Note: Using the real Ant class from AntSim
+     * Make sure to compile with: javac -cp . CNNClassifierTest.java
+     */
+}

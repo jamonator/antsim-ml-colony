@@ -1,0 +1,199 @@
+import javax.swing.*;
+import java.awt.*;
+import java.awt.event.ActionEvent;
+import java.awt.event.ActionListener;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
+
+/**
+ * Enhanced Ant Simulator with high-performance pixel rendering.
+ * Demonstrates all performance optimizations from the research:
+ * - BufferStrategy for active rendering
+ * - Direct pixel manipulation with DataBuffer access
+ * - Double-buffering for smooth animation
+ * - 1D primitive arrays for cache-friendly data access
+ * - Zero-copy pixel operations
+ * - Multiple visualization modes
+ * - Real-time performance monitoring
+ *
+ * Expected Performance: 60+ FPS with thousands of agents
+ */
+public class EnhancedAntSimulator {
+    private JFrame frame;
+    private EnhancedGamePanel gamePanel;
+    private JLabel statusLabel;
+    private Timer performanceUpdateTimer;
+
+    public EnhancedAntSimulator() {
+        System.out.println("[EnhancedAntSimulator] Initializing enhanced ant simulator");
+
+        // Create main frame
+        frame = new JFrame("Enhanced Ant Simulator - High Performance Pixel Rendering");
+        frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+        frame.setLayout(new BorderLayout());
+
+        // Create enhanced game panel
+        gamePanel = new EnhancedGamePanel();
+        frame.add(gamePanel, BorderLayout.CENTER);
+
+        // Create status bar
+        JPanel statusPanel = new JPanel(new BorderLayout());
+        statusPanel.setBackground(new Color(50, 50, 50));
+
+        statusLabel = new JLabel("Initializing...");
+        statusLabel.setForeground(Color.WHITE);
+        statusLabel.setFont(new Font("Monospaced", Font.PLAIN, 12));
+        statusPanel.add(statusLabel, BorderLayout.WEST);
+
+        frame.add(statusPanel, BorderLayout.SOUTH);
+
+        // Setup frame properties
+        frame.setSize(1000, 1200);
+        frame.setMinimumSize(new Dimension(400, 300));
+        frame.setLocationRelativeTo(null);
+
+        // Add window listener
+        frame.addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowOpened(WindowEvent e) {
+                // Start game loop when window is opened
+                gamePanel.startGameLoop();
+
+                // Start performance update timer
+                startPerformanceUpdates();
+            }
+
+            @Override
+            public void windowClosing(WindowEvent e) {
+                // Stop game loop when window is closing
+                gamePanel.stopGameLoop();
+
+                // Stop performance timer
+                if (performanceUpdateTimer != null) {
+                    performanceUpdateTimer.stop();
+                }
+
+                // Print final performance report
+                System.out.println("\n" + gamePanel.getPerformanceReport());
+            }
+        });
+
+        System.out.println("[EnhancedAntSimulator] Initialization complete");
+    }
+
+    /**
+     * Start performance update timer
+     * Updates the status bar every 500ms
+     */
+    private void startPerformanceUpdates() {
+        performanceUpdateTimer = new Timer(500, new ActionListener() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                updateStatusBar();
+            }
+        });
+        performanceUpdateTimer.start();
+    }
+
+    /**
+     * Update status bar with current performance metrics
+     */
+    private void updateStatusBar() {
+        StringBuilder status = new StringBuilder();
+
+        // Performance metrics
+        status.append(String.format("FPS: %d | ", gamePanel.fps));
+        status.append(String.format("Sim: %.1f ms | ", gamePanel.simulationTimeMs));
+        status.append(String.format("Render: %.1f ms | ", gamePanel.renderTimeMs));
+        status.append(String.format("Total: %.1f ms",
+            gamePanel.simulationTimeMs + gamePanel.renderTimeMs));
+
+        // Simulation stats
+        status.append(String.format("  |  Ants: %d | ", gamePanel.antsList.size()));
+        status.append(String.format("Eggs: %d | ", gamePanel.eggsList.size()));
+        status.append(String.format("Food: %d | ", gamePanel.totalFoodCollected));
+        status.append(String.format("Dug: %d", gamePanel.totalTilesDug));
+
+        // Visualization info
+        status.append(String.format("  |  View: %s | Zoom: %dx",
+            gamePanel.currentViewMode, gamePanel.renderer.getZoom()));
+
+        statusLabel.setText(status.toString());
+    }
+
+    /**
+     * Show the simulator window
+     */
+    public void show() {
+        System.out.println("[EnhancedAntSimulator] Showing window");
+        frame.setVisible(true);
+
+        // Print startup information
+        printStartupInfo();
+    }
+
+    /**
+     * Print startup information and controls
+     */
+    private void printStartupInfo() {
+        System.out.println("\n");
+        System.out.println("╔════════════════════════════════════════════════════════════╗");
+        System.out.println("║  ENHANCED ANT SIMULATOR - HIGH PERFORMANCE RENDERING      ║");
+        System.out.println("╚════════════════════════════════════════════════════════════╝");
+        System.out.println();
+        System.out.println("PERFORMANCE FEATURES:");
+        System.out.println("  • Direct pixel manipulation (10x+ faster than setRGB)");
+        System.out.println("  • Double-buffering for smooth animation");
+        System.out.println("  • 1D primitive arrays for cache efficiency");
+        System.out.println("  • Zero-copy pixel operations");
+        System.out.println("  • Active rendering with BufferStrategy");
+        System.out.println("  • Pre-computed color palettes");
+        System.out.println();
+        System.out.println("VISUALIZATION MODES:");
+        System.out.println("  1 - Normal View (tiles, ants, pheromones)");
+        System.out.println("  2 - Pheromone Trails (color-coded by ant ID)");
+        System.out.println("  3 - Activity Heat Map (ant concentration)");
+        System.out.println("  4 - Terrain Only (dirt, tunnels, food)");
+        System.out.println("  5 - Ant Density (grayscale density map)");
+        System.out.println("  6 - Trail Age (fading trails visualization)");
+        System.out.println();
+        System.out.println("CONTROLS:");
+        System.out.println("  + / -     - Zoom in / out");
+        System.out.println("  Arrow Keys - Pan view");
+        System.out.println("  D         - Toggle debug information");
+        System.out.println("  H         - Toggle controls help");
+        System.out.println("  P         - Toggle pheromone overlay");
+        System.out.println("  1-6       - Switch visualization modes");
+        System.out.println();
+        System.out.println("EXPECTED PERFORMANCE:");
+        System.out.println("  • Target: 60+ FPS");
+        System.out.println("  • Render time: <5 ms per frame");
+        System.out.println("  • Simulation time: <2 ms per update");
+        System.out.println("  • Scales to 1000+ ants");
+        System.out.println();
+        System.out.println("╔════════════════════════════════════════════════════════════╗");
+        System.out.println("║  Press 'H' in the simulation window for controls help      ║");
+        System.out.println("╚════════════════════════════════════════════════════════════╝");
+        System.out.println();
+    }
+
+    /**
+     * Main entry point
+     */
+    public static void main(String[] args) {
+        System.out.println("[EnhancedAntSimulator] Starting enhanced ant simulator");
+
+        // Set look and feel
+        try {
+            UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
+        } catch (Exception e) {
+            System.err.println("[ERROR] Failed to set look and feel: " + e.getMessage());
+        }
+
+        // Create and show simulator
+        SwingUtilities.invokeLater(() -> {
+            EnhancedAntSimulator simulator = new EnhancedAntSimulator();
+            simulator.show();
+        });
+    }
+}

@@ -1,0 +1,445 @@
+import java.util.*;
+import java.util.concurrent.*;
+import java.io.*;
+
+/**
+ * Statistics Collector for AntSim
+ * Collects, processes, and analyzes simulation statistics in real-time.
+ * Supports time-series data collection, statistical analysis, and data export.
+ */
+public class StatisticsCollector {
+    // ==================== DATA STRUCTURES ====================
+    private final List<StatisticsSnapshot> snapshots;
+    private final Map<String, List<Double>> timeSeriesData;
+    private final Map<String, Double> currentMetrics;
+
+    // ==================== STATISTICS TRACKING ====================
+    private long startTime;
+    private int frameCount;
+    private int lastAntCount;
+    private int lastFoodCount;
+    private double totalTrailLength;
+    private int trailSampleCount;
+
+    // ==================== PERFORMANCE TRACKING ====================
+    private long lastCollectionTime;
+    private final long collectionInterval;
+    private boolean collecting;
+
+    // ==================== ANALYSIS CACHE ====================
+    private Map<String, StatisticalSummary> cachedSummaries;
+    private long cacheTimestamp;
+
+    /**
+     * Statistics snapshot at a point in time
+     */
+    public static class StatisticsSnapshot {
+        public final long timestamp;
+        public final int frameNumber;
+        public final long elapsedTime;
+        public final int antCount;
+        public final int eggCount;
+        public final int foodCollected;
+        public final int tilesDug;
+        public final double avgTrailLength;
+        public final double pheromoneCoverage;
+        public final double explorationRate;
+        public final double foragingEfficiency;
+        public final double colonyHealth;
+
+        public StatisticsSnapshot(long timestamp, int frameNumber, long elapsedTime,
+                                 int antCount, int eggCount, int foodCollected, int tilesDug,
+                                 double avgTrailLength, double pheromoneCoverage,
+                                 double explorationRate, double foragingEfficiency,
+                                 double colonyHealth) {
+            this.timestamp = timestamp;
+            this.frameNumber = frameNumber;
+            this.elapsedTime = elapsedTime;
+            this.antCount = antCount;
+            this.eggCount = eggCount;
+            this.foodCollected = foodCollected;
+            this.tilesDug = tilesDug;
+            this.avgTrailLength = avgTrailLength;
+            this.pheromoneCoverage = pheromoneCoverage;
+            this.explorationRate = explorationRate;
+            this.foragingEfficiency = foragingEfficiency;
+            this.colonyHealth = colonyHealth;
+        }
+
+        public String toCSV() {
+            return String.format("%d,%d,%d,%d,%d,%d,%d,%.4f,%.4f,%.4f,%.4f,%.4f",
+                timestamp, frameNumber, elapsedTime, antCount, eggCount,
+                foodCollected, tilesDug, avgTrailLength, pheromoneCoverage,
+                explorationRate, foragingEfficiency, colonyHealth);
+        }
+
+        public static String getCSVHeader() {
+            return "Timestamp,FrameNumber,ElapsedTime,AntCount,EggCount,FoodCollected," +
+                   "TilesDug,AvgTrailLength,PheromoneCoverage,ExplorationRate," +
+                   "ForagingEfficiency,ColonyHealth";
+        }
+    }
+
+    /**
+     * Statistical summary of a metric
+     */
+    public static class StatisticalSummary {
+        public final double mean;
+        public final double median;
+        public final double stdDev;
+        public final double min;
+        public final double max;
+        public final double percentile25;
+        public final double percentile75;
+        public final int sampleCount;
+
+        public StatisticalSummary(List<Double> data) {
+            this.sampleCount = data.size();
+            double[] values = data.stream().mapToDouble(d -> d).toArray();
+            Arrays.sort(values);
+
+            this.min = values[0];
+            this.max = values[values.length - 1];
+            this.mean = Arrays.stream(values).average().orElse(0);
+            this.median = values.length % 2 == 0 ?
+                (values[values.length/2] + values[values.length/2 - 1]) / 2.0 :
+                values[values.length/2];
+            this.percentile25 = values[(int)(values.length * 0.25)];
+            this.percentile75 = values[(int)(values.length * 0.75)];
+
+            double variance = 0;
+            for (double value : values) {
+                variance += Math.pow(value - mean, 2);
+            }
+            this.stdDev = Math.sqrt(variance / values.length);
+        }
+
+        public String toString() {
+            return String.format("Mean: %.2f, Median: %.2f, StdDev: %.2f, Min: %.2f, Max: %.2f",
+                mean, median, stdDev, min, max);
+        }
+    }
+
+    // ==================== INITIALIZATION ====================
+
+    public StatisticsCollector(long collectionIntervalMs) {
+        this.collectionInterval = collectionIntervalMs;
+        this.snapshots = new ArrayList<>();
+        this.timeSeriesData = new ConcurrentHashMap<>();
+        this.currentMetrics = new ConcurrentHashMap<>();
+        this.cachedSummaries = new ConcurrentHashMap<>();
+        this.collecting = false;
+        this.startTime = System.currentTimeMillis();
+    }
+
+    public StatisticsCollector() {
+        this(500); // Default: collect every 500ms
+    }
+
+    // ==================== DATA COLLECTION ====================
+
+    /**
+     * Start collecting statistics
+     */
+    public void start() {
+        collecting = true;
+        startTime = System.currentTimeMillis();
+        lastCollectionTime = startTime;
+        System.out.println("[StatisticsCollector] Started collecting statistics");
+    }
+
+    /**
+     * Stop collecting statistics
+     */
+    public void stop() {
+        collecting = false;
+        System.out.println("[StatisticsCollector] Stopped collecting statistics");
+        System.out.println("[StatisticsCollector] Collected " + snapshots.size() + " snapshots");
+    }
+
+    /**
+     * Collect a statistics snapshot
+     */
+    public void collect(int frameNumber, int antCount, int eggCount,
+                       int foodCollected, int tilesDug, double avgTrailLength,
+                       double pheromoneCoverage, double explorationRate,
+                       double foragingEfficiency, double colonyHealth) {
+
+        if (!collecting) return;
+
+        long currentTime = System.currentTimeMillis();
+        long elapsedTime = currentTime - startTime;
+
+        // Check if enough time has passed since last collection
+        if (currentTime - lastCollectionTime < collectionInterval) {
+            return;
+        }
+
+        lastCollectionTime = currentTime;
+
+        // Create snapshot
+        StatisticsSnapshot snapshot = new StatisticsSnapshot(
+            currentTime, frameNumber, elapsedTime,
+            antCount, eggCount, foodCollected, tilesDug,
+            avgTrailLength, pheromoneCoverage, explorationRate,
+            foragingEfficiency, colonyHealth
+        );
+
+        snapshots.add(snapshot);
+
+        // Update time series data
+        addTimeSeriesData("antCount", (double)antCount);
+        addTimeSeriesData("eggCount", (double)eggCount);
+        addTimeSeriesData("foodCollected", (double)foodCollected);
+        addTimeSeriesData("tilesDug", (double)tilesDug);
+        addTimeSeriesData("trailLength", avgTrailLength);
+        addTimeSeriesData("pheromoneCoverage", pheromoneCoverage);
+        addTimeSeriesData("explorationRate", explorationRate);
+        addTimeSeriesData("foragingEfficiency", foragingEfficiency);
+        addTimeSeriesData("colonyHealth", colonyHealth);
+
+        // Update current metrics
+        currentMetrics.put("antCount", (double)antCount);
+        currentMetrics.put("foragingEfficiency", foragingEfficiency);
+        currentMetrics.put("colonyHealth", colonyHealth);
+
+        // Invalidate cache
+        cacheTimestamp = 0;
+
+        frameCount++;
+    }
+
+    private void addTimeSeriesData(String metric, double value) {
+        timeSeriesData.computeIfAbsent(metric, k -> new ArrayList<>()).add(value);
+    }
+
+    // ==================== STATISTICAL ANALYSIS ====================
+
+    /**
+     * Get statistical summary for a metric
+     */
+    public StatisticalSummary getSummary(String metric) {
+        List<Double> data = timeSeriesData.get(metric);
+        if (data == null || data.isEmpty()) {
+            return null;
+        }
+
+        return cachedSummaries.computeIfAbsent(metric, m -> new StatisticalSummary(data));
+    }
+
+    /**
+     * Get all statistical summaries
+     */
+    public Map<String, StatisticalSummary> getAllSummaries() {
+        Map<String, StatisticalSummary> summaries = new HashMap<>();
+        for (String metric : timeSeriesData.keySet()) {
+            StatisticalSummary summary = getSummary(metric);
+            if (summary != null) {
+                summaries.put(metric, summary);
+            }
+        }
+        return summaries;
+    }
+
+    /**
+     * Calculate correlation between two metrics
+     */
+    public double calculateCorrelation(String metric1, String metric2) {
+        List<Double> data1 = timeSeriesData.get(metric1);
+        List<Double> data2 = timeSeriesData.get(metric2);
+
+        if (data1 == null || data2 == null || data1.size() != data2.size()) {
+            return Double.NaN;
+        }
+
+        int n = data1.size();
+        double mean1 = data1.stream().mapToDouble(d -> d).average().orElse(0);
+        double mean2 = data2.stream().mapToDouble(d -> d).average().orElse(0);
+
+        double numerator = 0;
+        double sum1 = 0;
+        double sum2 = 0;
+
+        for (int i = 0; i < n; i++) {
+            double diff1 = data1.get(i) - mean1;
+            double diff2 = data2.get(i) - mean2;
+            numerator += diff1 * diff2;
+            sum1 += diff1 * diff1;
+            sum2 += diff2 * diff2;
+        }
+
+        return numerator / Math.sqrt(sum1 * sum2);
+    }
+
+    /**
+     * Get trend analysis for a metric
+     */
+    public TrendAnalysis getTrend(String metric, int windowSize) {
+        List<Double> data = timeSeriesData.get(metric);
+        if (data == null || data.size() < windowSize) {
+            return null;
+        }
+
+        // Calculate trend based on last windowSize samples
+        int start = Math.max(0, data.size() - windowSize);
+        List<Double> windowData = data.subList(start, data.size());
+
+        // Simple linear regression
+        double sumX = 0, sumY = 0, sumXY = 0, sumX2 = 0;
+        int n = windowData.size();
+
+        for (int i = 0; i < n; i++) {
+            sumX += i;
+            sumY += windowData.get(i);
+            sumXY += i * windowData.get(i);
+            sumX2 += i * i;
+        }
+
+        double slope = (n * sumXY - sumX * sumY) / (n * sumX2 - sumX * sumX);
+        double intercept = (sumY - slope * sumX) / n;
+
+        // Calculate R-squared
+        double meanY = sumY / n;
+        double ssTot = 0, ssRes = 0;
+        for (int i = 0; i < n; i++) {
+            double predicted = slope * i + intercept;
+            ssTot += Math.pow(windowData.get(i) - meanY, 2);
+            ssRes += Math.pow(windowData.get(i) - predicted, 2);
+        }
+        double rSquared = 1 - (ssRes / ssTot);
+
+        return new TrendAnalysis(slope, intercept, rSquared, windowData);
+    }
+
+    /**
+     * Trend analysis result
+     */
+    public static class TrendAnalysis {
+        public final double slope;
+        public final double intercept;
+        public final double rSquared;
+        public final List<Double> data;
+
+        public TrendAnalysis(double slope, double intercept, double rSquared, List<Double> data) {
+            this.slope = slope;
+            this.intercept = intercept;
+            this.rSquared = rSquared;
+            this.data = data;
+        }
+
+        public String toString() {
+            String direction = slope > 0 ? "Increasing" : slope < 0 ? "Decreasing" : "Stable";
+            return String.format("Trend: %s (Slope: %.4f, R²: %.4f)", direction, slope, rSquared);
+        }
+    }
+
+    // ==================== DATA EXPORT ====================
+
+    /**
+     * Export all snapshots to CSV
+     */
+    public void exportToCSV(String filename) throws IOException {
+        try (PrintWriter writer = new PrintWriter(new FileWriter(filename))) {
+            // Write header
+            writer.println(StatisticsSnapshot.getCSVHeader());
+
+            // Write data
+            for (StatisticsSnapshot snapshot : snapshots) {
+                writer.println(snapshot.toCSV());
+            }
+        }
+        System.out.println("[StatisticsCollector] Exported " + snapshots.size() + " snapshots to " + filename);
+    }
+
+    /**
+     * Export time series data for a specific metric
+     */
+    public void exportMetricToCSV(String metric, String filename) throws IOException {
+        List<Double> data = timeSeriesData.get(metric);
+        if (data == null) {
+            throw new IllegalArgumentException("Metric not found: " + metric);
+        }
+
+        try (PrintWriter writer = new PrintWriter(new FileWriter(filename))) {
+            writer.println("Index,Timestamp,Value");
+
+            for (int i = 0; i < data.size(); i++) {
+                long timestamp = snapshots.get(i).timestamp;
+                writer.printf("%d,%d,%.4f\n", i, timestamp, data.get(i));
+            }
+        }
+        System.out.println("[StatisticsCollector] Exported metric '" + metric + "' to " + filename);
+    }
+
+    // ==================== UTILITY METHODS ====================
+
+    /**
+     * Get current value of a metric
+     */
+    public Double getCurrentValue(String metric) {
+        return currentMetrics.get(metric);
+    }
+
+    /**
+     * Get all current metrics
+     */
+    public Map<String, Double> getCurrentMetrics() {
+        return new HashMap<>(currentMetrics);
+    }
+
+    /**
+     * Get time series data for a metric
+     */
+    public List<Double> getTimeSeries(String metric) {
+        List<Double> data = timeSeriesData.get(metric);
+        return data != null ? new ArrayList<>(data) : new ArrayList<>();
+    }
+
+    /**
+     * Get all snapshots
+     */
+    public List<StatisticsSnapshot> getSnapshots() {
+        return new ArrayList<>(snapshots);
+    }
+
+    /**
+     * Get collection statistics
+     */
+    public String getCollectionStats() {
+        long elapsedMillis = System.currentTimeMillis() - startTime;
+        double elapsedSeconds = elapsedMillis / 1000.0;
+        double collectionRate = snapshots.size() / elapsedSeconds;
+
+        return String.format(
+            "Collection Time: %.2f seconds | " +
+            "Snapshots: %d | " +
+            "Collection Rate: %.2f snapshots/sec | " +
+            "Metrics Tracked: %d",
+            elapsedSeconds, snapshots.size(), collectionRate, timeSeriesData.size()
+        );
+    }
+
+    /**
+     * Clear all collected data
+     */
+    public void clear() {
+        snapshots.clear();
+        timeSeriesData.clear();
+        currentMetrics.clear();
+        cachedSummaries.clear();
+        frameCount = 0;
+        startTime = System.currentTimeMillis();
+        System.out.println("[StatisticsCollector] Cleared all statistics");
+    }
+
+    /**
+     * Get memory usage
+     */
+    public long getMemoryUsage() {
+        long snapshotSize = snapshots.size() * 128; // Approximate bytes per snapshot
+        long timeSeriesSize = timeSeriesData.values().stream()
+            .mapToLong(list -> list.size() * 8) // 8 bytes per double
+            .sum();
+        return snapshotSize + timeSeriesSize;
+    }
+}

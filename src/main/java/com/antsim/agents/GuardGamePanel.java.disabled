@@ -1,0 +1,323 @@
+import java.awt.*;
+import java.util.*;
+import java.util.List;
+import javax.swing.*;
+import javax.swing.Timer;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
+
+/**
+ * GuardGamePanel - Enhanced GamePanel with Guard Integration
+ *
+ * Extends the existing GamePanel to add guard ant functionality while
+ * maintaining full compatibility with the current simulation system.
+ */
+public class GuardGamePanel extends JPanel {
+
+    final int tileSize = 6;
+    final int totalWidthInPixels = 280;
+    final int totalHeightInPixels = 988;
+    private int width = totalWidthInPixels / tileSize;
+    private int height = totalHeightInPixels / tileSize;
+
+    // Colors
+    private static final Color DIRT_COLOR = new Color(80, 60, 40);
+    private static final Color TUNNEL_COLOR = Color.LIGHT_GRAY;
+    private static final Color FOOD_COLOR = Color.GREEN;
+    private static final Color GUARD_COLOR = new Color(50, 50, 200); // Blue for guards
+    private static final Color WORKER_COLOR = Color.RED; // Red for workers
+    private static final Color CARRYING_COLOR = Color.YELLOW; // Yellow when carrying
+
+    // Debug info
+    private final JLabel debugLabel;
+    private int lastFoodCollected = -1;
+    private int lastAntCount = -1;
+    private int lastGuardCount = -1;
+
+    // Resize handling
+    private long lastResizeTime = 0;
+    private static final long RESIZE_DEBOUNCE_MS = 100;
+
+    // Nest position
+    private final int originalNestX;
+    private final int originalNestY;
+
+    // World and simulation objects
+    private Tile[][] world = new Tile[width][height];
+    public static List<Ant> antsList = new ArrayList<>();
+    public static List<GuardAnt> guardList = new ArrayList<>(); // New guard list
+    final AntPathfinder pathfinder = new AntPathfinder(width / 2, height / 2);
+    private boolean queenCreated = false;
+    public static int totalFoodCollected = 0;
+    public static List<Egg> eggsList = new ArrayList<>();
+    private List<Point> nurseryTiles;
+    private Nest nest;
+    public static int totalTilesDug = 0;
+
+    public GuardGamePanel() {
+        // Store nest position
+        originalNestX = width / 2;
+        originalNestY = height / 2;
+
+        setLayout(null);
+        setPreferredSize(new Dimension(width * tileSize, height * tileSize));
+        setBackground(Color.BLACK);
+
+        // Create debug label
+        debugLabel = new JLabel();
+        debugLabel.setForeground(Color.WHITE);
+        debugLabel.setBounds(10, 10, 300, 80);
+        add(debugLabel);
+
+        // Add component listener for resizing
+        addComponentListener(new ComponentAdapter() {
+            @Override
+            public void componentResized(ComponentEvent e) {
+                handleResize();
+            }
+        });
+
+        // Initialize simulation
+        nest = new Nest(45, 255, 90, 510);
+        nurseryTiles = nest.getNurseryArea(5);
+
+        // Initialize world
+        initializeWorld();
+
+        // Deploy guards around the colony
+        deployGuards();
+
+        // Create initial worker ants
+        createInitialAnts();
+
+        // Start simulation timer
+        Timer simulationTimer = new Timer(50, e -> update());
+        simulationTimer.start();
+    }
+
+    /**
+     * Initialize the world with tiles
+     */
+    private void initializeWorld() {
+        for (int x = 0; x < width; x++) {
+            for (int y = 0; y < height; y++) {
+                world[x][y] = new Tile(Tile.Type.DIRT); // Fixed constructor call
+            }
+        }
+    }
+
+    /**
+     * Deploy guard ants around the colony
+     */
+    private void deployGuards() {
+        int guardCount = 12; // Number of guards to deploy
+        double patrolRadius = 30.0; // Smaller patrol radius for this world size
+
+        System.out.println("🛡️ Deploying " + guardCount + " guard ants...");
+
+        for (int i = 0; i < guardCount; i++) {
+            // Position guards in a circle around the nest
+            double angle = (2 * Math.PI * i) / guardCount;
+            int guardX = (int) (originalNestX + Math.cos(angle) * patrolRadius);
+            int guardY = (int) (originalNestY + Math.sin(angle) * patrolRadius);
+
+            // Ensure guards are within bounds
+            guardX = Math.max(0, Math.min(width - 1, guardX));
+            guardY = Math.max(0, Math.min(height - 1, guardY));
+
+            // Create guard
+            GuardAnt guard = new GuardAnt(guardX, guardY, pathfinder, patrolRadius);
+            guardList.add(guard);
+
+            System.out.println("  Guard #" + guard.getGuardId() +
+                             " deployed at (" + guardX + ", " + guardY + ")");
+        }
+
+        System.out.println("✅ Guards deployed and ready to protect the colony!");
+    }
+
+    /**
+     * Create initial worker ants
+     */
+    private void createInitialAnts() {
+        // Create 50 worker ants (reduced for better visibility)
+        for (int i = 0; i < 50; i++) {
+            int x = originalNestX + (int)(Math.random() * 20 - 10);
+            int y = originalNestY + (int)(Math.random() * 20 - 10);
+
+            // Ensure position is valid
+            x = Math.max(0, Math.min(width - 1, x));
+            y = Math.max(0, Math.min(height - 1, y));
+
+            Ant worker = new Ant(x, y, pathfinder);
+            antsList.add(worker);
+        }
+
+        // Create queen (with proper constructor)
+        if (!queenCreated) {
+            QueenAnt queen = new QueenAnt(originalNestX, originalNestY, pathfinder, nest);
+            antsList.add(queen);
+            queenCreated = true;
+        }
+
+        System.out.println("🐜 Created 50 worker ants and 1 queen");
+    }
+
+    /**
+     * Main update loop
+     */
+    private void update() {
+        // Update all ants
+        for (Ant ant : antsList) {
+            ant.update(world);
+        }
+
+        // Update all guards
+        for (GuardAnt guard : guardList) {
+            guard.update(world);
+        }
+
+        // Randomly add food
+        if (Math.random() < 0.02) { // 2% chance per tick
+            addRandomFood();
+        }
+
+        // Update debug info
+        updateDebugInfo();
+
+        // Repaint
+        repaint();
+    }
+
+    /**
+     * Add random food to the world
+     */
+    private void addRandomFood() {
+        int foodX = (int)(Math.random() * width);
+        int foodY = (int)(Math.random() * height);
+
+        if (world[foodX][foodY].type == Tile.Type.DIRT) {
+            world[foodX][foodY].type = Tile.Type.FOOD;
+            world[foodX][foodY].foodAmount = 50 + (int)(Math.random() * 100);
+        }
+    }
+
+    /**
+     * Update debug information
+     */
+    private void updateDebugInfo() {
+        int patrollingGuards = 0;
+        int defendingGuards = 0;
+        int restingGuards = 0;
+
+        for (GuardAnt guard : guardList) {
+            if (guard.getCurrentState() == GuardAnt.GuardState.PATROLLING) {
+                patrollingGuards++;
+            } else if (guard.getCurrentState() == GuardAnt.GuardState.DEFENDING) {
+                defendingGuards++;
+            } else if (guard.getCurrentState() == GuardAnt.GuardState.RESTING) {
+                restingGuards++;
+            }
+        }
+
+        StringBuilder debug = new StringBuilder();
+        debug.append("<html>");
+        debug.append("<b>🐜 Ant Colony with Guards</b><br>");
+        debug.append("Food: ").append(totalFoodCollected).append("<br>");
+        debug.append("Workers: ").append(antsList.size()).append("<br>");
+        debug.append("<b>Guards: ").append(guardList.size()).append("</b><br>");
+        debug.append("├ Patrolling: ").append(patrollingGuards).append("<br>");
+        debug.append("├ Defending: ").append(defendingGuards).append("<br>");
+        debug.append("├ Resting: ").append(restingGuards).append("<br>");
+        debug.append("</html>");
+
+        debugLabel.setText(debug.toString());
+    }
+
+    /**
+     * Handle window resize
+     */
+    private void handleResize() {
+        long currentTime = System.currentTimeMillis();
+        if (currentTime - lastResizeTime < RESIZE_DEBOUNCE_MS) {
+            return;
+        }
+        lastResizeTime = currentTime;
+    }
+
+    /**
+     * Paint the game panel
+     */
+    @Override
+    protected void paintComponent(Graphics g) {
+        super.paintComponent(g);
+
+        // Draw world
+        for (int x = 0; x < width; x++) {
+            for (int y = 0; y < height; y++) {
+                Tile tile = world[x][y];
+
+                // Set color based on tile type
+                if (tile.type == Tile.Type.FOOD) {
+                    g.setColor(FOOD_COLOR);
+                } else if (tile.type == Tile.Type.TUNNEL) {
+                    g.setColor(TUNNEL_COLOR);
+                } else {
+                    // Show pheromone strength
+                    int strength = (int)(tile.pheromoneStrength * 2);
+                    strength = Math.min(strength, 100);
+                    g.setColor(new Color(80 + strength, 60, 40));
+                }
+
+                g.fillRect(x * tileSize, y * tileSize, tileSize, tileSize);
+            }
+        }
+
+        // Draw guards first (so they appear behind workers)
+        for (GuardAnt guard : guardList) {
+            int screenX = guard.x * tileSize;
+            int screenY = guard.y * tileSize;
+
+            // Draw guard as blue circle
+            g.setColor(GUARD_COLOR);
+            g.fillOval(screenX, screenY, tileSize, tileSize);
+
+            // Draw guard state indicator
+            g.setColor(Color.WHITE);
+            String stateIndicator = getStateIndicator(guard.getCurrentState());
+            g.drawString(stateIndicator, screenX + 1, screenY + 4);
+        }
+
+        // Draw worker ants
+        for (Ant ant : antsList) {
+            int screenX = ant.x * tileSize;
+            int screenY = ant.y * tileSize;
+
+            if (ant.carryingFood) {
+                g.setColor(CARRYING_COLOR);
+            } else {
+                g.setColor(WORKER_COLOR);
+            }
+
+            g.fillOval(screenX, screenY, tileSize, tileSize);
+        }
+
+        // Draw nest area
+        g.setColor(new Color(100, 80, 60));
+        g.fillRect(originalNestX * tileSize - 10, originalNestY * tileSize - 10, 20, 20);
+    }
+
+    /**
+     * Get state indicator for guards
+     */
+    private String getStateIndicator(GuardAnt.GuardState state) {
+        switch (state) {
+            case PATROLLING: return "P";
+            case INVESTIGATING: return "I";
+            case ALERTING: return "A";
+            case DEFENDING: return "D";
+            case RESTING: return "R";
+            default: return "?";
+        }
+    }
+}

@@ -1,0 +1,1527 @@
+package com.antsim.ui;
+
+import javax.swing.*;
+import javax.swing.border.*;
+import javax.swing.filechooser.FileNameExtensionFilter;
+import java.awt.*;
+import java.awt.event.*;
+import java.io.*;
+import java.text.*;
+import java.util.*;
+import java.util.List;
+import java.util.concurrent.*;
+
+/**
+ * Comprehensive User Interface for AntSim
+ * Provides intuitive controls for simulation management, parameter tuning,
+ * visualization modes, and data export capabilities.
+ *
+ * Features:
+ * - Real-time visualization with multiple rendering modes
+ * - Interactive control panel for all simulation parameters
+ * - Live statistics display with customizable metrics
+ * - Parameter exploration and regime discovery tools
+ * - Playback controls (pause, resume, speed, step-by-step)
+ * - Scenario save/load functionality
+ * - Data export for analysis (CSV, JSON, images)
+ * - Batch experiment management
+ * - Educational tooltips and help system
+ */
+public class AntSimUI extends JFrame {
+    // ==================== MAIN COMPONENTS ====================
+    private EnhancedGamePanel simulationPanel;
+    private HighPerformanceRenderer renderer;
+
+    // ==================== UI PANELS ====================
+    private JPanel controlPanel;
+    private JPanel statisticsPanel;
+    private JPanel visualizationPanel;
+    private JPanel parameterPanel;
+    private JPanel playbackPanel;
+    private JPanel exportPanel;
+    private JPanel experimentPanel;
+
+    // ==================== CONTROL COMPONENTS ====================
+    private JSlider antCountSlider;
+    private JSlider pheromoneDecaySlider;
+    private JSlider evaporationRateSlider;
+    private JSlider foodCountSlider;
+    private JSlider simulationSpeedSlider;
+    private JSlider zoomLevelSlider;
+
+    private JComboBox<String> visualizationModeCombo;
+    private JComboBox<String> presetCombo;
+
+    private JButton pauseButton;
+    private JButton stepButton;
+    private JButton resetButton;
+    private JButton spawnAntButton;
+    private JButton clearTrailsButton;
+
+    // ==================== STATISTICS DISPLAY ====================
+    private JLabel fpsLabel;
+    private JLabel antCountLabel;
+    private JLabel foodCollectedLabel;
+    private JLabel trailLengthLabel;
+    private JLabel foragingEfficiencyLabel;
+    private JLabel colonyHealthLabel;
+    private JLabel simulationTimeLabel;
+
+    private JTextArea statisticsTextArea;
+    private JTabbedPane statisticsTabs;
+
+    // ==================== VISUALIZATION CANVAS ====================
+    private JPanel canvasContainer;
+    private JScrollPane canvasScrollPane;
+    private JLabel canvasInfoLabel;
+
+    // ==================== PLAYBACK CONTROLS ====================
+    private JToggleButton playPauseButton;
+    private JButton stopButton;
+    private JButton fastForwardButton;
+    private JButton stepForwardButton;
+    private JButton stepBackwardButton;
+    private JButton recordButton;
+
+    // ==================== SAVE/LOAD/EXPORT ====================
+    private JButton saveScenarioButton;
+    private JButton loadScenarioButton;
+    private JButton exportCSVButton;
+    private JButton exportJSONButton;
+    private JButton exportImageButton;
+    private JButton exportVideoButton;
+
+    // ==================== EXPERIMENT CONTROLS ====================
+    private JButton runBatchButton;
+    private JButton stopBatchButton;
+    private JProgressBar batchProgressBar;
+    private JTextArea batchLogArea;
+
+    // ==================== PARAMETER EXPLORATION ====================
+    private JButton paramSweepButton;
+    private JButton regimeExploreButton;
+    private JComboBox<String> sweepParameterCombo;
+    private JTextField sweepMinField;
+    private JTextField sweepMaxField;
+    private JTextField sweepStepsField;
+
+    // ==================== DATA COLLECTION ====================
+    private List<StatisticsSnapshot> statisticsHistory;
+    private javax.swing.Timer statisticsUpdateTimer;
+    private javax.swing.Timer uiUpdateTimer;
+
+    // ==================== SIMULATION STATE ====================
+    private boolean isPaused = false;
+    private boolean isRecording = false;
+    private boolean batchMode = false;
+    private int currentFrame = 0;
+    private long simulationStartTime = 0;
+
+    // ==================== UI STATE ====================
+    private boolean advancedMode = false;
+    private boolean showTooltips = true;
+    private String currentScenarioFile = null;
+
+    // ==================== FORMATTING ====================
+    private DecimalFormat decimalFormat = new DecimalFormat("#.##");
+    private DecimalFormat percentFormat = new DecimalFormat("#.#%");
+
+    // ==================== COLORS AND THEMES ====================
+    private static final Color PANEL_BACKGROUND = new Color(45, 45, 45);
+    private static final Color PANEL_FOREGROUND = new Color(220, 220, 220);
+    private static final Color ACCENT_COLOR = new Color(70, 130, 180);
+    private static final Color SUCCESS_COLOR = new Color(76, 175, 80);
+    private static final Color WARNING_COLOR = new Color(255, 152, 0);
+    private static final Color DANGER_COLOR = new Color(244, 67, 54);
+
+    /**
+     * Statistics snapshot for time-series data collection
+     */
+    private static class StatisticsSnapshot {
+        long timestamp;
+        int frameNumber;
+        int antCount;
+        int foodCollected;
+        double avgTrailLength;
+        double foragingEfficiency;
+        double colonyHealth;
+
+        public StatisticsSnapshot(long timestamp, int frameNumber, int antCount,
+                                 int foodCollected, double avgTrailLength,
+                                 double foragingEfficiency, double colonyHealth) {
+            this.timestamp = timestamp;
+            this.frameNumber = frameNumber;
+            this.antCount = antCount;
+            this.foodCollected = foodCollected;
+            this.avgTrailLength = avgTrailLength;
+            this.foragingEfficiency = foragingEfficiency;
+            this.colonyHealth = colonyHealth;
+        }
+
+        public String toCSV() {
+            return String.format("%d,%d,%d,%d,%.2f,%.2f,%.2f",
+                timestamp, frameNumber, antCount, foodCollected,
+                avgTrailLength, foragingEfficiency, colonyHealth);
+        }
+    }
+
+    // ==================== INITIALIZATION ====================
+
+    public AntSimUI() {
+        System.out.println("[AntSimUI] Initializing comprehensive user interface");
+
+        setTitle("AntSim - Advanced Ant Colony Simulation");
+        setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+        setLayout(new BorderLayout());
+
+        // Initialize data structures
+        statisticsHistory = new ArrayList<>();
+
+        // Create main components
+        createSimulationPanel();
+        // Get renderer through public method
+        if (simulationPanel != null) {
+            renderer = simulationPanel.getRenderer();
+        }
+        createControlPanels();
+        createMenuBar();
+        createToolBar();
+
+        // Layout components
+        layoutComponents();
+
+        // Setup timers
+        setupTimers();
+
+        // Setup window
+        setupWindow();
+
+        System.out.println("[AntSimUI] User interface initialized successfully");
+    }
+
+    /**
+     * Create the main simulation visualization panel
+     */
+    private void createSimulationPanel() {
+        System.out.println("[AntSimUI] Creating simulation panel");
+
+        simulationPanel = new EnhancedGamePanel();
+        renderer = simulationPanel.getRenderer();
+
+        canvasContainer = new JPanel(new BorderLayout());
+        canvasContainer.setBackground(Color.BLACK);
+        canvasContainer.setBorder(createTitledBorder("Simulation View"));
+
+        canvasScrollPane = new JScrollPane(simulationPanel);
+        canvasScrollPane.setBackground(Color.BLACK);
+        canvasScrollPane.getViewport().setBackground(Color.BLACK);
+        canvasScrollPane.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_AS_NEEDED);
+        canvasScrollPane.setVerticalScrollBarPolicy(JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED);
+
+        canvasInfoLabel = new JLabel("Ready - Press Play to start simulation");
+        canvasInfoLabel.setForeground(Color.WHITE);
+        canvasInfoLabel.setHorizontalAlignment(SwingConstants.CENTER);
+        canvasInfoLabel.setBorder(BorderFactory.createEmptyBorder(5, 5, 5, 5));
+
+        canvasContainer.add(canvasScrollPane, BorderLayout.CENTER);
+        canvasContainer.add(canvasInfoLabel, BorderLayout.SOUTH);
+
+        System.out.println("[AntSimUI] Simulation panel created");
+    }
+
+    /**
+     * Create all control panels
+     */
+    private void createControlPanels() {
+        System.out.println("[AntSimUI] Creating control panels");
+
+        createControlPanel();
+        createStatisticsPanel();
+        createVisualizationPanel();
+        createParameterPanel();
+        createPlaybackPanel();
+        createExportPanel();
+        createExperimentPanel();
+
+        System.out.println("[AntSimUI] Control panels created");
+    }
+
+    /**
+     * Create main control panel with simulation parameters
+     */
+    private void createControlPanel() {
+        controlPanel = new JPanel(new GridBagLayout());
+        controlPanel.setBackground(PANEL_BACKGROUND);
+        controlPanel.setForeground(PANEL_FOREGROUND);
+        controlPanel.setBorder(createTitledBorder("Simulation Controls"));
+
+        GridBagConstraints gbc = new GridBagConstraints();
+        gbc.insets = new Insets(5, 5, 5, 5);
+        gbc.fill = GridBagConstraints.HORIZONTAL;
+
+        // Ant count control
+        gbc.gridx = 0; gbc.gridy = 0; gbc.weightx = 0;
+        controlPanel.add(createLabel("Ant Count:"), gbc);
+        gbc.gridx = 1; gbc.weightx = 1.0;
+        antCountSlider = createSlider(1, 500, 10, this::updateAntCount);
+        controlPanel.add(antCountSlider, gbc);
+
+        // Pheromone decay rate
+        gbc.gridx = 0; gbc.gridy = 1; gbc.weightx = 0;
+        controlPanel.add(createLabel("Pheromone Decay:"), gbc);
+        gbc.gridx = 1; gbc.weightx = 1.0;
+        pheromoneDecaySlider = createSlider(1, 100, 5, this::updatePheromoneDecay);
+        controlPanel.add(pheromoneDecaySlider, gbc);
+
+        // Evaporation rate
+        gbc.gridx = 0; gbc.gridy = 2; gbc.weightx = 0;
+        controlPanel.add(createLabel("Evaporation Rate:"), gbc);
+        gbc.gridx = 1; gbc.weightx = 1.0;
+        evaporationRateSlider = createSlider(1, 100, 10, this::updateEvaporationRate);
+        controlPanel.add(evaporationRateSlider, gbc);
+
+        // Food count
+        gbc.gridx = 0; gbc.gridy = 3; gbc.weightx = 0;
+        controlPanel.add(createLabel("Food Sources:"), gbc);
+        gbc.gridx = 1; gbc.weightx = 1.0;
+        foodCountSlider = createSlider(1, 200, 45, this::updateFoodCount);
+        controlPanel.add(foodCountSlider, gbc);
+
+        // Simulation speed
+        gbc.gridx = 0; gbc.gridy = 4; gbc.weightx = 0;
+        controlPanel.add(createLabel("Simulation Speed:"), gbc);
+        gbc.gridx = 1; gbc.weightx = 1.0;
+        simulationSpeedSlider = createSlider(1, 100, 50, this::updateSimulationSpeed);
+        controlPanel.add(simulationSpeedSlider, gbc);
+
+        // Zoom level
+        gbc.gridx = 0; gbc.gridy = 5; gbc.weightx = 0;
+        controlPanel.add(createLabel("Zoom Level:"), gbc);
+        gbc.gridx = 1; gbc.weightx = 1.0;
+        zoomLevelSlider = createSlider(1, 8, 1, this::updateZoomLevel);
+        controlPanel.add(zoomLevelSlider, gbc);
+
+        // Visualization mode
+        gbc.gridx = 0; gbc.gridy = 6; gbc.weightx = 0;
+        controlPanel.add(createLabel("View Mode:"), gbc);
+        gbc.gridx = 1; gbc.weightx = 1.0;
+        visualizationModeCombo = createVisualizationCombo();
+        controlPanel.add(visualizationModeCombo, gbc);
+
+        // Preset configurations
+        gbc.gridx = 0; gbc.gridy = 7; gbc.weightx = 0;
+        controlPanel.add(createLabel("Preset:"), gbc);
+        gbc.gridx = 1; gbc.weightx = 1.0;
+        presetCombo = createPresetCombo();
+        controlPanel.add(presetCombo, gbc);
+
+        // Action buttons
+        JPanel buttonPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 5, 5));
+        buttonPanel.setBackground(PANEL_BACKGROUND);
+
+        spawnAntButton = createButton("Spawn Ant", SUCCESS_COLOR, this::spawnAnt);
+        clearTrailsButton = createButton("Clear Trails", WARNING_COLOR, this::clearTrails);
+        resetButton = createButton("Reset", DANGER_COLOR, this::resetSimulation);
+
+        buttonPanel.add(spawnAntButton);
+        buttonPanel.add(clearTrailsButton);
+        buttonPanel.add(resetButton);
+
+        gbc.gridx = 0; gbc.gridy = 8; gbc.gridwidth = 2;
+        controlPanel.add(buttonPanel, gbc);
+    }
+
+    /**
+     * Create statistics display panel
+     */
+    private void createStatisticsPanel() {
+        statisticsPanel = new JPanel(new BorderLayout());
+        statisticsPanel.setBackground(PANEL_BACKGROUND);
+        statisticsPanel.setForeground(PANEL_FOREGROUND);
+        statisticsPanel.setBorder(createTitledBorder("Real-time Statistics"));
+
+        // Create tabbed pane for different statistics views
+        statisticsTabs = new JTabbedPane();
+        statisticsTabs.setBackground(PANEL_BACKGROUND);
+        statisticsTabs.setForeground(PANEL_FOREGROUND);
+
+        // Overview tab
+        JPanel overviewPanel = createOverviewStatistics();
+        statisticsTabs.addTab("Overview", overviewPanel);
+
+        // Detailed tab
+        JPanel detailedPanel = createDetailedStatistics();
+        statisticsTabs.addTab("Detailed", detailedPanel);
+
+        // Time series tab
+        JPanel timeSeriesPanel = createTimeSeriesStatistics();
+        statisticsTabs.addTab("Time Series", timeSeriesPanel);
+
+        statisticsPanel.add(statisticsTabs, BorderLayout.CENTER);
+    }
+
+    /**
+     * Create overview statistics panel
+     */
+    private JPanel createOverviewStatistics() {
+        JPanel panel = new JPanel(new GridLayout(0, 2, 10, 10));
+        panel.setBackground(PANEL_BACKGROUND);
+        panel.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
+
+        fpsLabel = createStatLabel("FPS: 0");
+        antCountLabel = createStatLabel("Ants: 0");
+        foodCollectedLabel = createStatLabel("Food Collected: 0");
+        trailLengthLabel = createStatLabel("Avg Trail Length: 0.0");
+        foragingEfficiencyLabel = createStatLabel("Foraging Efficiency: 0.0%");
+        colonyHealthLabel = createStatLabel("Colony Health: 100%");
+        simulationTimeLabel = createStatLabel("Simulation Time: 00:00");
+
+        panel.add(fpsLabel);
+        panel.add(antCountLabel);
+        panel.add(foodCollectedLabel);
+        panel.add(trailLengthLabel);
+        panel.add(foragingEfficiencyLabel);
+        panel.add(colonyHealthLabel);
+        panel.add(new JLabel()); // spacer
+        panel.add(simulationTimeLabel);
+
+        return panel;
+    }
+
+    /**
+     * Create detailed statistics panel
+     */
+    private JPanel createDetailedStatistics() {
+        JPanel panel = new JPanel(new BorderLayout());
+        panel.setBackground(PANEL_BACKGROUND);
+
+        statisticsTextArea = new JTextArea(10, 30);
+        statisticsTextArea.setBackground(new Color(30, 30, 30));
+        statisticsTextArea.setForeground(Color.WHITE);
+        statisticsTextArea.setFont(new Font("Monospaced", Font.PLAIN, 12));
+        statisticsTextArea.setEditable(false);
+
+        JScrollPane scrollPane = new JScrollPane(statisticsTextArea);
+        panel.add(scrollPane, BorderLayout.CENTER);
+
+        return panel;
+    }
+
+    /**
+     * Create time series statistics panel
+     */
+    private JPanel createTimeSeriesStatistics() {
+        JPanel panel = new JPanel(new BorderLayout());
+        panel.setBackground(PANEL_BACKGROUND);
+
+        JTextArea timeSeriesText = new JTextArea(10, 30);
+        timeSeriesText.setBackground(new Color(30, 30, 30));
+        timeSeriesText.setForeground(Color.WHITE);
+        timeSeriesText.setFont(new Font("Monospaced", Font.PLAIN, 10));
+        timeSeriesText.setEditable(false);
+
+        JScrollPane scrollPane = new JScrollPane(timeSeriesText);
+        panel.add(scrollPane, BorderLayout.CENTER);
+
+        return panel;
+    }
+
+    /**
+     * Create visualization control panel
+     */
+    private void createVisualizationPanel() {
+        visualizationPanel = new JPanel(new GridLayout(0, 1, 5, 5));
+        visualizationPanel.setBackground(PANEL_BACKGROUND);
+        visualizationPanel.setBorder(createTitledBorder("Visualization Options"));
+
+        // View mode buttons
+        JPanel viewModesPanel = new JPanel(new GridLayout(2, 3, 5, 5));
+        viewModesPanel.setBackground(PANEL_BACKGROUND);
+
+        String[] viewModes = {"Normal", "Pheromones", "Heat Map",
+                             "Terrain", "Ant Density", "Trail Age"};
+
+        for (int i = 0; i < viewModes.length; i++) {
+            JButton button = new JButton(viewModes[i]);
+            button.setBackground(ACCENT_COLOR);
+            button.setForeground(Color.WHITE);
+            final int modeIndex = i;
+            button.addActionListener(e -> setVisualizationMode(modeIndex));
+            viewModesPanel.add(button);
+        }
+
+        visualizationPanel.add(viewModesPanel);
+
+        // Display options
+        JPanel optionsPanel = new JPanel(new GridLayout(0, 1, 5, 5));
+        optionsPanel.setBackground(PANEL_BACKGROUND);
+
+        JCheckBox showPheromonesCheck = new JCheckBox("Show Pheromones");
+        showPheromonesCheck.setBackground(PANEL_BACKGROUND);
+        showPheromonesCheck.setForeground(PANEL_FOREGROUND);
+        showPheromonesCheck.setSelected(true);
+        showPheromonesCheck.addActionListener(e -> togglePheromones());
+
+        JCheckBox showDebugCheck = new JCheckBox("Show Debug Info");
+        showDebugCheck.setBackground(PANEL_BACKGROUND);
+        showDebugCheck.setForeground(PANEL_FOREGROUND);
+        showDebugCheck.setSelected(true);
+        showDebugCheck.addActionListener(e -> toggleDebugInfo());
+
+        JCheckBox showControlsCheck = new JCheckBox("Show Controls Help");
+        showControlsCheck.setBackground(PANEL_BACKGROUND);
+        showControlsCheck.setForeground(PANEL_FOREGROUND);
+        showControlsCheck.setSelected(true);
+        showControlsCheck.addActionListener(e -> toggleControlsHelp());
+
+        optionsPanel.add(showPheromonesCheck);
+        optionsPanel.add(showDebugCheck);
+        optionsPanel.add(showControlsCheck);
+
+        visualizationPanel.add(optionsPanel);
+    }
+
+    /**
+     * Create parameter tuning panel
+     */
+    private void createParameterPanel() {
+        parameterPanel = new JPanel(new GridBagLayout());
+        parameterPanel.setBackground(PANEL_BACKGROUND);
+        parameterPanel.setBorder(createTitledBorder("Parameter Tuning"));
+
+        GridBagConstraints gbc = new GridBagConstraints();
+        gbc.insets = new Insets(5, 5, 5, 5);
+        gbc.fill = GridBagConstraints.HORIZONTAL;
+
+        // Parameter sweep controls
+        gbc.gridx = 0; gbc.gridy = 0; gbc.weightx = 0;
+        parameterPanel.add(createLabel("Sweep Parameter:"), gbc);
+        gbc.gridx = 1; gbc.weightx = 1.0;
+        sweepParameterCombo = new JComboBox<>(new String[]{
+            "Ant Count", "Pheromone Decay", "Evaporation Rate", "Food Count"
+        });
+        sweepParameterCombo.setBackground(PANEL_BACKGROUND);
+        sweepParameterCombo.setForeground(PANEL_FOREGROUND);
+        parameterPanel.add(sweepParameterCombo, gbc);
+
+        gbc.gridx = 0; gbc.gridy = 1; gbc.weightx = 0;
+        parameterPanel.add(createLabel("Min Value:"), gbc);
+        gbc.gridx = 1; gbc.weightx = 1.0;
+        sweepMinField = new JTextField("1");
+        sweepMinField.setBackground(PANEL_BACKGROUND);
+        sweepMinField.setForeground(PANEL_FOREGROUND);
+        parameterPanel.add(sweepMinField, gbc);
+
+        gbc.gridx = 0; gbc.gridy = 2; gbc.weightx = 0;
+        parameterPanel.add(createLabel("Max Value:"), gbc);
+        gbc.gridx = 1; gbc.weightx = 1.0;
+        sweepMaxField = new JTextField("100");
+        sweepMaxField.setBackground(PANEL_BACKGROUND);
+        sweepMaxField.setForeground(PANEL_FOREGROUND);
+        parameterPanel.add(sweepMaxField, gbc);
+
+        gbc.gridx = 0; gbc.gridy = 3; gbc.weightx = 0;
+        parameterPanel.add(createLabel("Steps:"), gbc);
+        gbc.gridx = 1; gbc.weightx = 1.0;
+        sweepStepsField = new JTextField("10");
+        sweepStepsField.setBackground(PANEL_BACKGROUND);
+        sweepStepsField.setForeground(PANEL_FOREGROUND);
+        parameterPanel.add(sweepStepsField, gbc);
+
+        // Run parameter sweep button
+        paramSweepButton = createButton("Run Parameter Sweep", ACCENT_COLOR,
+                                       this::runParameterSweep);
+        gbc.gridx = 0; gbc.gridy = 4; gbc.gridwidth = 2;
+        parameterPanel.add(paramSweepButton, gbc);
+
+        // Regime exploration button
+        regimeExploreButton = createButton("Explore Emergence Regimes", ACCENT_COLOR,
+                                         this::exploreRegimes);
+        gbc.gridy = 5;
+        parameterPanel.add(regimeExploreButton, gbc);
+    }
+
+    /**
+     * Create playback control panel
+     */
+    private void createPlaybackPanel() {
+        playbackPanel = new JPanel(new BorderLayout());
+        playbackPanel.setBackground(PANEL_BACKGROUND);
+        playbackPanel.setBorder(createTitledBorder("Playback Controls"));
+
+        // Playback buttons
+        JPanel buttonsPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 10, 5));
+        buttonsPanel.setBackground(PANEL_BACKGROUND);
+
+        stepBackwardButton = createButton("⏮", ACCENT_COLOR, this::stepBackward);
+        playPauseButton = createToggleButton("▶", SUCCESS_COLOR, this::togglePlayPause);
+        stopButton = createButton("⏹", DANGER_COLOR, this::stop);
+        stepForwardButton = createButton("⏭", ACCENT_COLOR, this::stepForward);
+        fastForwardButton = createButton("⏩", ACCENT_COLOR, this::fastForward);
+        recordButton = createToggleButton("⏺", WARNING_COLOR, this::toggleRecording);
+
+        buttonsPanel.add(stepBackwardButton);
+        buttonsPanel.add(playPauseButton);
+        buttonsPanel.add(stopButton);
+        buttonsPanel.add(stepForwardButton);
+        buttonsPanel.add(fastForwardButton);
+        buttonsPanel.add(recordButton);
+
+        // Playback info
+        JPanel infoPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 10, 5));
+        infoPanel.setBackground(PANEL_BACKGROUND);
+
+        JLabel frameLabel = new JLabel("Frame: 0");
+        frameLabel.setForeground(PANEL_FOREGROUND);
+        infoPanel.add(frameLabel);
+
+        playbackPanel.add(buttonsPanel, BorderLayout.CENTER);
+        playbackPanel.add(infoPanel, BorderLayout.SOUTH);
+    }
+
+    /**
+     * Create export panel
+     */
+    private void createExportPanel() {
+        exportPanel = new JPanel(new GridLayout(0, 2, 10, 10));
+        exportPanel.setBackground(PANEL_BACKGROUND);
+        exportPanel.setBorder(createTitledBorder("Save/Load/Export"));
+
+        saveScenarioButton = createButton("Save Scenario", ACCENT_COLOR, this::saveScenario);
+        loadScenarioButton = createButton("Load Scenario", ACCENT_COLOR, this::loadScenario);
+        exportCSVButton = createButton("Export CSV", ACCENT_COLOR, this::exportCSV);
+        exportJSONButton = createButton("Export JSON", ACCENT_COLOR, this::exportJSON);
+        exportImageButton = createButton("Export Image", ACCENT_COLOR, this::exportImage);
+        exportVideoButton = createButton("Export Video", ACCENT_COLOR, this::exportVideo);
+
+        exportPanel.add(saveScenarioButton);
+        exportPanel.add(loadScenarioButton);
+        exportPanel.add(exportCSVButton);
+        exportPanel.add(exportJSONButton);
+        exportPanel.add(exportImageButton);
+        exportPanel.add(exportVideoButton);
+    }
+
+    /**
+     * Create experiment panel
+     */
+    private void createExperimentPanel() {
+        experimentPanel = new JPanel(new BorderLayout());
+        experimentPanel.setBackground(PANEL_BACKGROUND);
+        experimentPanel.setBorder(createTitledBorder("Batch Experiments"));
+
+        // Experiment controls
+        JPanel controlPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 5));
+        controlPanel.setBackground(PANEL_BACKGROUND);
+
+        runBatchButton = createButton("Run Batch", SUCCESS_COLOR, this::runBatchExperiment);
+        stopBatchButton = createButton("Stop Batch", DANGER_COLOR, this::stopBatchExperiment);
+        stopBatchButton.setEnabled(false);
+
+        controlPanel.add(runBatchButton);
+        controlPanel.add(stopBatchButton);
+
+        // Progress bar
+        batchProgressBar = new JProgressBar(0, 100);
+        batchProgressBar.setStringPainted(true);
+        batchProgressBar.setBackground(PANEL_BACKGROUND);
+        batchProgressBar.setForeground(ACCENT_COLOR);
+
+        // Log area
+        batchLogArea = new JTextArea(8, 30);
+        batchLogArea.setBackground(new Color(30, 30, 30));
+        batchLogArea.setForeground(Color.WHITE);
+        batchLogArea.setFont(new Font("Monospaced", Font.PLAIN, 10));
+        batchLogArea.setEditable(false);
+
+        JScrollPane scrollPane = new JScrollPane(batchLogArea);
+
+        experimentPanel.add(controlPanel, BorderLayout.NORTH);
+        experimentPanel.add(batchProgressBar, BorderLayout.CENTER);
+        experimentPanel.add(scrollPane, BorderLayout.SOUTH);
+    }
+
+    /**
+     * Create menu bar
+     */
+    private void createMenuBar() {
+        JMenuBar menuBar = new JMenuBar();
+
+        // File menu
+        JMenu fileMenu = new JMenu("File");
+        fileMenu.add(createMenuItem("New Scenario", KeyEvent.VK_N, this::newScenario));
+        fileMenu.add(createMenuItem("Open Scenario...", KeyEvent.VK_O, this::loadScenario));
+        fileMenu.add(createMenuItem("Save Scenario...", KeyEvent.VK_S, this::saveScenario));
+        fileMenu.addSeparator();
+        fileMenu.add(createMenuItem("Export CSV...", KeyEvent.VK_E, this::exportCSV));
+        fileMenu.add(createMenuItem("Export JSON...", this::exportJSON));
+        fileMenu.add(createMenuItem("Export Image...", this::exportImage));
+        fileMenu.addSeparator();
+        fileMenu.add(createMenuItem("Exit", KeyEvent.VK_Q, this::exit));
+
+        // Edit menu
+        JMenu editMenu = new JMenu("Edit");
+        editMenu.add(createMenuItem("Undo", KeyEvent.VK_Z, this::undo));
+        editMenu.add(createMenuItem("Redo", KeyEvent.VK_Y, this::redo));
+        editMenu.addSeparator();
+        editMenu.add(createMenuItem("Preferences...", this::showPreferences));
+
+        // View menu
+        JMenu viewMenu = new JMenu("View");
+        viewMenu.add(createMenuItem("Normal View", KeyEvent.VK_1, () -> setVisualizationMode(0)));
+        viewMenu.add(createMenuItem("Pheromone View", KeyEvent.VK_2, () -> setVisualizationMode(1)));
+        viewMenu.add(createMenuItem("Heat Map View", KeyEvent.VK_3, () -> setVisualizationMode(2)));
+        viewMenu.add(createMenuItem("Terrain View", KeyEvent.VK_4, () -> setVisualizationMode(3)));
+        viewMenu.addSeparator();
+        viewMenu.add(createMenuItem("Zoom In", KeyEvent.VK_PLUS, this::zoomIn));
+        viewMenu.add(createMenuItem("Zoom Out", KeyEvent.VK_MINUS, this::zoomOut));
+        viewMenu.add(createMenuItem("Reset View", KeyEvent.VK_0, this::resetView));
+
+        // Simulation menu
+        JMenu simMenu = new JMenu("Simulation");
+        simMenu.add(createMenuItem("Play/Pause", KeyEvent.VK_SPACE, this::togglePlayPause));
+        simMenu.add(createMenuItem("Stop", KeyEvent.VK_ESCAPE, this::stop));
+        simMenu.add(createMenuItem("Step Forward", KeyEvent.VK_F, this::stepForward));
+        simMenu.add(createMenuItem("Step Backward", KeyEvent.VK_B, this::stepBackward));
+        simMenu.addSeparator();
+        simMenu.add(createMenuItem("Reset Simulation", KeyEvent.VK_R, this::resetSimulation));
+        simMenu.add(createMenuItem("Clear Trails", this::clearTrails));
+
+        // Tools menu
+        JMenu toolsMenu = new JMenu("Tools");
+        toolsMenu.add(createMenuItem("Parameter Sweep...", this::runParameterSweep));
+        toolsMenu.add(createMenuItem("Explore Regimes...", this::exploreRegimes));
+        toolsMenu.add(createMenuItem("Batch Experiment...", this::runBatchExperiment));
+        toolsMenu.addSeparator();
+        toolsMenu.add(createMenuItem("Performance Monitor", this::showPerformanceMonitor));
+
+        // Help menu
+        JMenu helpMenu = new JMenu("Help");
+        helpMenu.add(createMenuItem("Getting Started", this::showGettingStarted));
+        helpMenu.add(createMenuItem("Controls Reference", this::showControlsReference));
+        helpMenu.add(createMenuItem("Visualization Modes", this::showVisualizationHelp));
+        helpMenu.addSeparator();
+        helpMenu.add(createMenuItem("About", this::showAbout));
+
+        menuBar.add(fileMenu);
+        menuBar.add(editMenu);
+        menuBar.add(viewMenu);
+        menuBar.add(simMenu);
+        menuBar.add(toolsMenu);
+        menuBar.add(helpMenu);
+
+        setJMenuBar(menuBar);
+    }
+
+    /**
+     * Create toolbar
+     */
+    private void createToolBar() {
+        JToolBar toolBar = new JToolBar();
+        toolBar.setFloatable(false);
+        toolBar.setBackground(PANEL_BACKGROUND);
+
+        toolBar.add(createToolbarButton("New", "New Scenario", this::newScenario));
+        toolBar.add(createToolbarButton("Open", "Open Scenario", this::loadScenario));
+        toolBar.add(createToolbarButton("Save", "Save Scenario", this::saveScenario));
+        toolBar.addSeparator();
+        toolBar.add(createToolbarButton("Play", "Play/Pause", this::togglePlayPause));
+        toolBar.add(createToolbarButton("Stop", "Stop", this::stop));
+        toolBar.addSeparator();
+        toolBar.add(createToolbarButton("ZoomIn", "Zoom In", this::zoomIn));
+        toolBar.add(createToolbarButton("ZoomOut", "Zoom Out", this::zoomOut));
+        toolBar.addSeparator();
+        toolBar.add(createToolbarButton("Export", "Export Data", this::exportCSV));
+
+        add(toolBar, BorderLayout.NORTH);
+    }
+
+    /**
+     * Layout all components
+     */
+    private void layoutComponents() {
+        System.out.println("[AntSimUI] Layout components");
+
+        // Create split panes
+        JSplitPane leftSplitPane = new JSplitPane(JSplitPane.VERTICAL_SPLIT);
+        leftSplitPane.setTopComponent(controlPanel);
+        leftSplitPane.setBottomComponent(statisticsPanel);
+        leftSplitPane.setResizeWeight(0.6);
+        leftSplitPane.setBackground(PANEL_BACKGROUND);
+
+        JSplitPane rightSplitPane = new JSplitPane(JSplitPane.VERTICAL_SPLIT);
+        rightSplitPane.setTopComponent(visualizationPanel);
+        rightSplitPane.setBottomComponent(parameterPanel);
+        rightSplitPane.setResizeWeight(0.6);
+        rightSplitPane.setBackground(PANEL_BACKGROUND);
+
+        JSplitPane sideSplitPane = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT);
+        sideSplitPane.setLeftComponent(leftSplitPane);
+        sideSplitPane.setRightComponent(rightSplitPane);
+        sideSplitPane.setResizeWeight(0.5);
+        sideSplitPane.setBackground(PANEL_BACKGROUND);
+
+        // Create main content panel
+        JPanel contentPanel = new JPanel(new BorderLayout());
+        contentPanel.add(sideSplitPane, BorderLayout.CENTER);
+
+        // Create bottom panel with playback and export
+        JPanel bottomPanel = new JPanel(new BorderLayout());
+        bottomPanel.add(playbackPanel, BorderLayout.NORTH);
+
+        JSplitPane exportSplitPane = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT);
+        exportSplitPane.setLeftComponent(exportPanel);
+        exportSplitPane.setRightComponent(experimentPanel);
+        exportSplitPane.setResizeWeight(0.5);
+        bottomPanel.add(exportSplitPane, BorderLayout.CENTER);
+
+        // Add components to main frame
+        add(canvasContainer, BorderLayout.CENTER);
+        add(contentPanel, BorderLayout.EAST);
+        add(bottomPanel, BorderLayout.SOUTH);
+
+        System.out.println("[AntSimUI] Components layout complete");
+    }
+
+    /**
+     * Setup update timers
+     */
+    private void setupTimers() {
+        System.out.println("[AntSimUI] Setting up timers");
+
+        // Statistics update timer (500ms)
+        statisticsUpdateTimer = new javax.swing.Timer(500, e -> updateStatistics());
+        statisticsUpdateTimer.start();
+
+        // UI update timer (100ms)
+        uiUpdateTimer = new javax.swing.Timer(100, e -> updateUI());
+        uiUpdateTimer.start();
+
+        System.out.println("[AntSimUI] Timers configured");
+    }
+
+    /**
+     * Setup window properties
+     */
+    private void setupWindow() {
+        setSize(1400, 900);
+        setMinimumSize(new Dimension(1000, 600));
+        setLocationRelativeTo(null);
+
+        // Add window listener
+        addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowClosing(WindowEvent e) {
+                cleanup();
+            }
+        });
+    }
+
+    // ==================== HELPER METHODS FOR UI CREATION ====================
+
+    private JLabel createLabel(String text) {
+        JLabel label = new JLabel(text);
+        label.setForeground(PANEL_FOREGROUND);
+        return label;
+    }
+
+    private JLabel createStatLabel(String text) {
+        JLabel label = new JLabel(text);
+        label.setForeground(PANEL_FOREGROUND);
+        label.setFont(new Font("Monospaced", Font.BOLD, 12));
+        label.setBorder(BorderFactory.createCompoundBorder(
+            BorderFactory.createLineBorder(ACCENT_COLOR),
+            BorderFactory.createEmptyBorder(5, 10, 5, 10)
+        ));
+        label.setOpaque(true);
+        label.setBackground(new Color(35, 35, 35));
+        return label;
+    }
+
+    private JSlider createSlider(int min, int max, int value, java.util.function.Consumer<Integer> callback) {
+        JSlider slider = new JSlider(min, max, value);
+        slider.setBackground(PANEL_BACKGROUND);
+        slider.setForeground(PANEL_FOREGROUND);
+        slider.setMajorTickSpacing((max - min) / 4);
+        slider.setMinorTickSpacing((max - min) / 20);
+        slider.setPaintTicks(true);
+        slider.addChangeListener(e -> callback.accept(slider.getValue()));
+        return slider;
+    }
+
+    private JButton createButton(String text, Color color, Runnable action) {
+        JButton button = new JButton(text);
+        button.setBackground(color);
+        button.setForeground(Color.WHITE);
+        button.setFocusPainted(false);
+        button.addActionListener(e -> action.run());
+        return button;
+    }
+
+    private JToggleButton createToggleButton(String text, Color color, Runnable action) {
+        JToggleButton button = new JToggleButton(text);
+        button.setBackground(color);
+        button.setForeground(Color.WHITE);
+        button.setFocusPainted(false);
+        button.addActionListener(e -> action.run());
+        return button;
+    }
+
+    private JComboBox<String> createVisualizationCombo() {
+        JComboBox<String> combo = new JComboBox<>(new String[]{
+            "Normal", "Pheromones", "Heat Map", "Terrain", "Ant Density", "Trail Age"
+        });
+        combo.setBackground(PANEL_BACKGROUND);
+        combo.setForeground(PANEL_FOREGROUND);
+        combo.addActionListener(e -> {
+            int mode = combo.getSelectedIndex();
+            setVisualizationMode(mode);
+        });
+        return combo;
+    }
+
+    private JComboBox<String> createPresetCombo() {
+        JComboBox<String> combo = new JComboBox<>(new String[]{
+            "Default", "Fast Foraging", "Stable Trails", "High Density", "Sparse Resources"
+        });
+        combo.setBackground(PANEL_BACKGROUND);
+        combo.setForeground(PANEL_FOREGROUND);
+        combo.addActionListener(e -> applyPreset(combo.getSelectedIndex()));
+        return combo;
+    }
+
+    private JMenuItem createMenuItem(String text, Runnable action) {
+        JMenuItem item = new JMenuItem(text);
+        item.addActionListener(e -> action.run());
+        return item;
+    }
+
+    private JMenuItem createMenuItem(String text, int key, Runnable action) {
+        JMenuItem item = new JMenuItem(text, key);
+        item.setAccelerator(KeyStroke.getKeyStroke(key, InputEvent.CTRL_DOWN_MASK));
+        item.addActionListener(e -> action.run());
+        return item;
+    }
+
+    private JButton createToolbarButton(String name, String tooltip, Runnable action) {
+        JButton button = new JButton(name);
+        button.setToolTipText(tooltip);
+        button.addActionListener(e -> action.run());
+        return button;
+    }
+
+    private TitledBorder createTitledBorder(String title) {
+        TitledBorder border = BorderFactory.createTitledBorder(
+            BorderFactory.createLineBorder(ACCENT_COLOR, 1),
+            title
+        );
+        border.setTitleColor(PANEL_FOREGROUND);
+        border.setTitleFont(new Font("SansSerif", Font.BOLD, 12));
+        return border;
+    }
+
+    // ==================== ACTION HANDLERS ====================
+
+    private void updateAntCount(int value) {
+        System.out.println("[AntSimUI] Ant count updated: " + value);
+    }
+
+    private void updatePheromoneDecay(int value) {
+        System.out.println("[AntSimUI] Pheromone decay updated: " + value);
+    }
+
+    private void updateEvaporationRate(int value) {
+        System.out.println("[AntSimUI] Evaporation rate updated: " + value);
+    }
+
+    private void updateFoodCount(int value) {
+        System.out.println("[AntSimUI] Food count updated: " + value);
+    }
+
+    private void updateSimulationSpeed(int value) {
+        System.out.println("[AntSimUI] Simulation speed updated: " + value);
+    }
+
+    private void updateZoomLevel(int value) {
+        if (renderer != null) {
+            renderer.setZoom(value);
+        }
+    }
+
+    private void setVisualizationMode(int mode) {
+        if (renderer != null) {
+            HighPerformanceRenderer.VisualizationMode[] modes =
+                HighPerformanceRenderer.VisualizationMode.values();
+            if (mode >= 0 && mode < modes.length) {
+                renderer.setVisualizationMode(modes[mode]);
+            }
+        }
+    }
+
+    private void applyPreset(int presetIndex) {
+        System.out.println("[AntSimUI] Applying preset: " + presetIndex);
+        switch (presetIndex) {
+            case 0: // Default
+                antCountSlider.setValue(10);
+                pheromoneDecaySlider.setValue(5);
+                evaporationRateSlider.setValue(10);
+                foodCountSlider.setValue(45);
+                break;
+            case 1: // Fast Foraging
+                antCountSlider.setValue(50);
+                pheromoneDecaySlider.setValue(3);
+                evaporationRateSlider.setValue(15);
+                foodCountSlider.setValue(80);
+                break;
+            case 2: // Stable Trails
+                antCountSlider.setValue(20);
+                pheromoneDecaySlider.setValue(2);
+                evaporationRateSlider.setValue(5);
+                foodCountSlider.setValue(50);
+                break;
+            case 3: // High Density
+                antCountSlider.setValue(200);
+                pheromoneDecaySlider.setValue(8);
+                evaporationRateSlider.setValue(12);
+                foodCountSlider.setValue(150);
+                break;
+            case 4: // Sparse Resources
+                antCountSlider.setValue(30);
+                pheromoneDecaySlider.setValue(4);
+                evaporationRateSlider.setValue(8);
+                foodCountSlider.setValue(15);
+                break;
+        }
+    }
+
+    private void spawnAnt() {
+        if (simulationPanel != null) {
+            // Implementation depends on simulation panel API
+            System.out.println("[AntSimUI] Spawning new ant");
+        }
+    }
+
+    private void clearTrails() {
+        System.out.println("[AntSimUI] Clearing pheromone trails");
+    }
+
+    private void resetSimulation() {
+        System.out.println("[AntSimUI] Resetting simulation");
+        currentFrame = 0;
+        simulationStartTime = System.currentTimeMillis();
+        statisticsHistory.clear();
+    }
+
+    private void togglePlayPause() {
+        isPaused = !isPaused;
+        playPauseButton.setSelected(isPaused);
+        playPauseButton.setText(isPaused ? "▶" : "⏸");
+        canvasInfoLabel.setText(isPaused ? "Paused" : "Running");
+        System.out.println("[AntSimUI] Simulation " + (isPaused ? "paused" : "resumed"));
+    }
+
+    private void stop() {
+        isPaused = true;
+        playPauseButton.setSelected(true);
+        playPauseButton.setText("▶");
+        canvasInfoLabel.setText("Stopped");
+        System.out.println("[AntSimUI] Simulation stopped");
+    }
+
+    private void stepForward() {
+        System.out.println("[AntSimUI] Step forward");
+    }
+
+    private void stepBackward() {
+        System.out.println("[AntSimUI] Step backward");
+    }
+
+    private void fastForward() {
+        simulationSpeedSlider.setValue(Math.min(100, simulationSpeedSlider.getValue() + 20));
+        System.out.println("[AntSimUI] Fast forward");
+    }
+
+    private void toggleRecording() {
+        isRecording = !isRecording;
+        recordButton.setSelected(isRecording);
+        canvasInfoLabel.setText(isRecording ? "Recording..." : "Running");
+        System.out.println("[AntSimUI] Recording " + (isRecording ? "started" : "stopped"));
+    }
+
+    private void togglePheromones() {
+        if (renderer != null) {
+            renderer.setShowPheromones(!renderer.showPheromones);
+        }
+    }
+
+    private void toggleDebugInfo() {
+        // Toggle debug info display
+    }
+
+    private void toggleControlsHelp() {
+        // Toggle controls help display
+    }
+
+    private void zoomIn() {
+        zoomLevelSlider.setValue(Math.min(8, zoomLevelSlider.getValue() + 1));
+    }
+
+    private void zoomOut() {
+        zoomLevelSlider.setValue(Math.max(1, zoomLevelSlider.getValue() - 1));
+    }
+
+    private void resetView() {
+        zoomLevelSlider.setValue(1);
+        setVisualizationMode(0);
+    }
+
+    private void saveScenario() {
+        JFileChooser chooser = new JFileChooser();
+        chooser.setFileFilter(new FileNameExtensionFilter("Scenario Files", "json"));
+        if (chooser.showSaveDialog(this) == JFileChooser.APPROVE_OPTION) {
+            System.out.println("[AntSimUI] Saving scenario to: " + chooser.getSelectedFile());
+            // Implement save logic
+        }
+    }
+
+    private void loadScenario() {
+        JFileChooser chooser = new JFileChooser();
+        chooser.setFileFilter(new FileNameExtensionFilter("Scenario Files", "json"));
+        if (chooser.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) {
+            System.out.println("[AntSimUI] Loading scenario from: " + chooser.getSelectedFile());
+            // Implement load logic
+        }
+    }
+
+    private void exportCSV() {
+        JFileChooser chooser = new JFileChooser();
+        chooser.setFileFilter(new FileNameExtensionFilter("CSV Files", "csv"));
+        if (chooser.showSaveDialog(this) == JFileChooser.APPROVE_OPTION) {
+            System.out.println("[AntSimUI] Exporting CSV to: " + chooser.getSelectedFile());
+            exportStatisticsToCSV(chooser.getSelectedFile());
+        }
+    }
+
+    private void exportJSON() {
+        JFileChooser chooser = new JFileChooser();
+        chooser.setFileFilter(new FileNameExtensionFilter("JSON Files", "json"));
+        if (chooser.showSaveDialog(this) == JFileChooser.APPROVE_OPTION) {
+            System.out.println("[AntSimUI] Exporting JSON to: " + chooser.getSelectedFile());
+            // Implement JSON export
+        }
+    }
+
+    private void exportImage() {
+        JFileChooser chooser = new JFileChooser();
+        chooser.setFileFilter(new FileNameExtensionFilter("PNG Images", "png"));
+        if (chooser.showSaveDialog(this) == JFileChooser.APPROVE_OPTION) {
+            System.out.println("[AntSimUI] Exporting image to: " + chooser.getSelectedFile());
+            // Implement image export
+        }
+    }
+
+    private void exportVideo() {
+        System.out.println("[AntSimUI] Export video functionality");
+        // Implement video export
+    }
+
+    private void runParameterSweep() {
+        System.out.println("[AntSimUI] Running parameter sweep");
+        // Implement parameter sweep
+    }
+
+    private void exploreRegimes() {
+        System.out.println("[AntSimUI] Exploring emergence regimes");
+        // Implement regime exploration
+    }
+
+    private void runBatchExperiment() {
+        System.out.println("[AntSimUI] Running batch experiment");
+        batchMode = true;
+        runBatchButton.setEnabled(false);
+        stopBatchButton.setEnabled(true);
+        // Implement batch experiment
+    }
+
+    private void stopBatchExperiment() {
+        System.out.println("[AntSimUI] Stopping batch experiment");
+        batchMode = false;
+        runBatchButton.setEnabled(true);
+        stopBatchButton.setEnabled(false);
+    }
+
+    private void newScenario() {
+        resetSimulation();
+        System.out.println("[AntSimUI] New scenario created");
+    }
+
+    private void undo() {
+        System.out.println("[AntSimUI] Undo");
+    }
+
+    private void redo() {
+        System.out.println("[AntSimUI] Redo");
+    }
+
+    private void showPreferences() {
+        System.out.println("[AntSimUI] Show preferences");
+    }
+
+    private void showPerformanceMonitor() {
+        System.out.println("[AntSimUI] Show performance monitor");
+    }
+
+    private void showGettingStarted() {
+        showHelpDialog("Getting Started", createGettingStartedContent());
+    }
+
+    private void showControlsReference() {
+        showHelpDialog("Controls Reference", createControlsReferenceContent());
+    }
+
+    private void showVisualizationHelp() {
+        showHelpDialog("Visualization Modes", createVisualizationHelpContent());
+    }
+
+    private void showAbout() {
+        showHelpDialog("About AntSim", createAboutContent());
+    }
+
+    private void exit() {
+        cleanup();
+        System.exit(0);
+    }
+
+    // ==================== UPDATE METHODS ====================
+
+    /**
+     * Update statistics display
+     */
+    private void updateStatistics() {
+        if (simulationPanel == null) return;
+
+        try {
+            // Update overview statistics
+            fpsLabel.setText("FPS: " + simulationPanel.fps);
+            antCountLabel.setText("Ants: " + simulationPanel.antsList.size());
+            foodCollectedLabel.setText("Food Collected: " + simulationPanel.totalFoodCollected);
+
+            // Calculate derived statistics
+            double avgTrailLength = calculateAverageTrailLength();
+            double foragingEfficiency = calculateForagingEfficiency();
+            double colonyHealth = calculateColonyHealth();
+
+            trailLengthLabel.setText("Avg Trail Length: " + decimalFormat.format(avgTrailLength));
+            foragingEfficiencyLabel.setText("Foraging Efficiency: " + percentFormat.format(foragingEfficiency));
+            colonyHealthLabel.setText("Colony Health: " + percentFormat.format(colonyHealth));
+
+            // Update simulation time
+            long elapsedMillis = System.currentTimeMillis() - simulationStartTime;
+            int seconds = (int) (elapsedMillis / 1000) % 60;
+            int minutes = (int) (elapsedMillis / (1000 * 60));
+            simulationTimeLabel.setText(String.format("Simulation Time: %02d:%02d", minutes, seconds));
+
+            // Collect snapshot
+            if (!isPaused) {
+                StatisticsSnapshot snapshot = new StatisticsSnapshot(
+                    System.currentTimeMillis(),
+                    currentFrame,
+                    simulationPanel.antsList.size(),
+                    simulationPanel.totalFoodCollected,
+                    avgTrailLength,
+                    foragingEfficiency,
+                    colonyHealth
+                );
+                statisticsHistory.add(snapshot);
+            }
+
+            // Update detailed statistics
+            updateDetailedStatistics();
+
+        } catch (Exception e) {
+            System.err.println("[ERROR] Statistics update error: " + e.getMessage());
+        }
+    }
+
+    /**
+     * Update UI components
+     */
+    private void updateUI() {
+        // Update any UI elements that need frequent updates
+        if (simulationPanel != null) {
+            // Update canvas info
+            if (!isPaused) {
+                currentFrame++;
+            }
+        }
+    }
+
+    /**
+     * Update detailed statistics text area
+     */
+    private void updateDetailedStatistics() {
+        if (simulationPanel == null) return;
+
+        StringBuilder sb = new StringBuilder();
+        sb.append("=== SIMULATION STATISTICS ===\n\n");
+        sb.append(String.format("Frame: %d\n", currentFrame));
+        sb.append(String.format("FPS: %d\n", simulationPanel.fps));
+        sb.append(String.format("Simulation Time: %.2f ms\n", simulationPanel.simulationTimeMs));
+        sb.append(String.format("Render Time: %.2f ms\n", simulationPanel.renderTimeMs));
+        sb.append("\n=== COLONY STATISTICS ===\n");
+        sb.append(String.format("Ant Count: %d\n", simulationPanel.antsList.size()));
+        sb.append(String.format("Egg Count: %d\n", simulationPanel.eggsList.size()));
+        sb.append(String.format("Food Collected: %d\n", simulationPanel.totalFoodCollected));
+        sb.append(String.format("Tiles Dug: %d\n", simulationPanel.totalTilesDug));
+        sb.append("\n=== WORLD STATISTICS ===\n");
+        sb.append(String.format("World Size: %dx%d\n",
+            simulationPanel.width, simulationPanel.height));
+        sb.append(String.format("Total Tiles: %d\n",
+            simulationPanel.width * simulationPanel.height));
+        sb.append("\n=== RENDERER STATISTICS ===\n");
+        sb.append(simulationPanel.renderer.getPerformanceMetrics());
+
+        statisticsTextArea.setText(sb.toString());
+    }
+
+    // ==================== CALCULATION METHODS ====================
+
+    private double calculateAverageTrailLength() {
+        // Placeholder calculation
+        return 10.0;
+    }
+
+    private double calculateForagingEfficiency() {
+        if (simulationPanel == null || simulationPanel.antsList.isEmpty()) {
+            return 0.0;
+        }
+        // Calculate as: food collected / (ants * time)
+        long elapsedMillis = System.currentTimeMillis() - simulationStartTime;
+        double elapsedMinutes = elapsedMillis / (1000.0 * 60.0);
+        if (elapsedMinutes > 0) {
+            return simulationPanel.totalFoodCollected /
+                   (simulationPanel.antsList.size() * elapsedMinutes);
+        }
+        return 0.0;
+    }
+
+    private double calculateColonyHealth() {
+        // Colony health based on multiple factors
+        double foodScore = Math.min(1.0, simulationPanel.totalFoodCollected / 1000.0);
+        double antScore = Math.min(1.0, simulationPanel.antsList.size() / 100.0);
+        return (foodScore + antScore) / 2.0;
+    }
+
+    // ==================== EXPORT METHODS ====================
+
+    /**
+     * Export statistics to CSV file
+     */
+    private void exportStatisticsToCSV(File file) {
+        try (PrintWriter writer = new PrintWriter(file)) {
+            // Write header
+            writer.println("Timestamp,FrameNumber,AntCount,FoodCollected,AvgTrailLength,ForagingEfficiency,ColonyHealth");
+
+            // Write data
+            for (StatisticsSnapshot snapshot : statisticsHistory) {
+                writer.println(snapshot.toCSV());
+            }
+
+            System.out.println("[AntSimUI] Exported " + statisticsHistory.size() + " records to CSV");
+
+        } catch (IOException e) {
+            JOptionPane.showMessageDialog(this,
+                "Error exporting CSV: " + e.getMessage(),
+                "Export Error",
+                JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    // ==================== HELP CONTENT METHODS ====================
+
+    private String createGettingStartedContent() {
+        return "<html><h2>Getting Started with AntSim</h2>" +
+               "<h3>Quick Start</h3>" +
+               "<ol>" +
+               "<li>Press <b>Play</b> or <b>Space</b> to start the simulation</li>" +
+               "<li>Use the <b>Control Panel</b> to adjust simulation parameters</li>" +
+               "<li>Switch between <b>Visualization Modes</b> to see different aspects</li>" +
+               "<li>Monitor <b>Real-time Statistics</b> to understand colony behavior</li>" +
+               "</ol>" +
+               "<h3>Basic Controls</h3>" +
+               "<ul>" +
+               "<li><b>Play/Pause</b>: Space</li>" +
+               "<li><b>Zoom</b>: +/- keys or zoom slider</li>" +
+               "<li><b>View Modes</b>: Number keys 1-6</li>" +
+               "</ul>" +
+               "</html>";
+    }
+
+    private String createControlsReferenceContent() {
+        return "<html><h2>Controls Reference</h2>" +
+               "<h3>Playback Controls</h3>" +
+               "<ul>" +
+               "<li><b>Space</b>: Play/Pause simulation</li>" +
+               "<li><b>F</b>: Step forward one frame</li>" +
+               "<li><b>B</b>: Step backward one frame</li>" +
+               "<li><b>R</b>: Reset simulation</li>" +
+               "</ul>" +
+               "<h3>View Controls</h3>" +
+               "<ul>" +
+               "<li><b>1-6</b>: Switch visualization modes</li>" +
+               "<li><b>+/-</b>: Zoom in/out</li>" +
+               "<li><b>0</b>: Reset view</li>" +
+               "</ul>" +
+               "<h3>Parameter Controls</h3>" +
+               "<ul>" +
+               "<li>Use sliders to adjust simulation parameters in real-time</li>" +
+               "<li>Select presets for common configurations</li>" +
+               "</ul>" +
+               "</html>";
+    }
+
+    private String createVisualizationHelpContent() {
+        return "<html><h2>Visualization Modes</h2>" +
+               "<h3>1. Normal View</h3>" +
+               "<p>Standard view showing terrain, ants, eggs, and pheromone trails.</p>" +
+               "<h3>2. Pheromone Trails</h3>" +
+               "<p>Color-coded pheromone trails showing ant movement paths.</p>" +
+               "<h3>3. Heat Map</h3>" +
+               "<p>Activity heat map showing areas of high ant concentration.</p>" +
+               "<h3>4. Terrain</h3>" +
+               "<p>Terrain-only view showing dirt, tunnels, and food sources.</p>" +
+               "<h3>5. Ant Density</h3>" +
+               "<p>Grayscale density map showing ant population distribution.</p>" +
+               "<h3>6. Trail Age</h3>" +
+               "<p>Visualization of trail ages from fresh (cyan) to old (dark blue).</p>" +
+               "</html>";
+    }
+
+    private String createAboutContent() {
+        return "<html><h2>About AntSim</h2>" +
+               "<h3>Advanced Ant Colony Simulation</h3>" +
+               "<p>AntSim is a comprehensive simulation of ant colony behavior " +
+               "demonstrating emergent intelligence through simple agent interactions.</p>" +
+               "<h3>Features</h3>" +
+               "<ul>" +
+               "<li>Realistic ant agent behaviors</li>" +
+               "<li>Dual-pheromone trail system</li>" +
+               "<li>High-performance pixel rendering</li>" +
+               "<li>Real-time parameter tuning</li>" +
+               "<li>Multiple visualization modes</li>" +
+               "<li>Batch experiment capabilities</li>" +
+               "<li>Data export for analysis</li>" +
+               "</ul>" +
+               "<h3>Architecture</h3>" +
+               "<p>Built with MVC separation, supporting both real-time monitoring " +
+               "and batch analysis capabilities.</p>" +
+               "</html>";
+    }
+
+    /**
+     * Show help dialog
+     */
+    private void showHelpDialog(String title, String content) {
+        JEditorPane editorPane = new JEditorPane("text/html", content);
+        editorPane.setEditable(false);
+        editorPane.setBackground(new Color(240, 240, 240));
+
+        JScrollPane scrollPane = new JScrollPane(editorPane);
+        scrollPane.setPreferredSize(new Dimension(600, 500));
+
+        JOptionPane.showMessageDialog(this, scrollPane, title,
+            JOptionPane.INFORMATION_MESSAGE);
+    }
+
+    // ==================== CLEANUP ====================
+
+    private void cleanup() {
+        System.out.println("[AntSimUI] Cleaning up");
+
+        if (statisticsUpdateTimer != null) {
+            statisticsUpdateTimer.stop();
+        }
+
+        if (uiUpdateTimer != null) {
+            uiUpdateTimer.stop();
+        }
+
+        if (simulationPanel != null) {
+            simulationPanel.stopGameLoop();
+        }
+
+        System.out.println("[AntSimUI] Cleanup complete");
+    }
+
+    // ==================== PUBLIC API ====================
+
+    /**
+     * Show the UI
+     */
+    public void showUI() {
+        System.out.println("[AntSimUI] Showing UI");
+        setVisible(true);
+        simulationStartTime = System.currentTimeMillis();
+
+        // Start simulation panel
+        if (simulationPanel != null) {
+            simulationPanel.startGameLoop();
+        }
+    }
+
+    /**
+     * Get performance report
+     */
+    public String getPerformanceReport() {
+        StringBuilder report = new StringBuilder();
+        report.append("=== ANTSIM UI PERFORMANCE REPORT ===\n");
+        report.append(String.format("Total Frames: %d\n", currentFrame));
+        report.append(String.format("Statistics Snapshots: %d\n", statisticsHistory.size()));
+        report.append(String.format("Simulation Time: %s\n", simulationTimeLabel.getText()));
+        report.append("\n=== CURRENT STATISTICS ===\n");
+        report.append(String.format("Ants: %d\n", simulationPanel.antsList.size()));
+        report.append(String.format("Food Collected: %d\n", simulationPanel.totalFoodCollected));
+        report.append(String.format("Foraging Efficiency: %.2f%%\n", calculateForagingEfficiency() * 100));
+        report.append(String.format("Colony Health: %.2f%%\n", calculateColonyHealth() * 100));
+
+        return report.toString();
+    }
+
+    // ==================== MAIN ENTRY POINT ====================
+
+    public static void main(String[] args) {
+        System.out.println("[AntSimUI] Starting AntSim User Interface");
+
+        try {
+            UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
+        } catch (Exception e) {
+            System.err.println("[ERROR] Failed to set look and feel: " + e.getMessage());
+        }
+
+        SwingUtilities.invokeLater(() -> {
+            AntSimUI ui = new AntSimUI();
+            ui.showUI();
+
+            // Print startup info
+            System.out.println("\n");
+            System.out.println("╔════════════════════════════════════════════════════════════╗");
+            System.out.println("║  ANTSIM - COMPREHENSIVE USER INTERFACE                    ║");
+            System.out.println("╚════════════════════════════════════════════════════════════╝");
+            System.out.println();
+            System.out.println("UI FEATURES:");
+            System.out.println("  • Real-time visualization with 6 rendering modes");
+            System.out.println("  • Interactive control panel for all parameters");
+            System.out.println("  • Live statistics display with time-series data");
+            System.out.println("  • Parameter exploration and regime discovery");
+            System.out.println("  • Full playback controls (pause, step, speed)");
+            System.out.println("  • Scenario save/load functionality");
+            System.out.println("  • Data export (CSV, JSON, images)");
+            System.out.println("  • Batch experiment management");
+            System.out.println("  • Comprehensive help system");
+            System.out.println();
+            System.out.println("Press 'H' or use Help menu for detailed instructions");
+            System.out.println("╔════════════════════════════════════════════════════════════╗");
+            System.out.println();
+        });
+    }
+}

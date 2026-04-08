@@ -1,0 +1,24 @@
+public class TestProbability {
+    public static void main(String[] args) {
+        int stateOrdinal = 2; // Example state
+        double[] probs = new double[8];
+        probs[stateOrdinal] = 0.8;
+
+        // Distribute remaining probability among other classes
+        double remainingProb = 0.2 / (probs.length - 1);
+        for (int i = 0; i < probs.length; i++) {
+            if (i != stateOrdinal) {
+                probs[i] = remainingProb;
+            }
+        }
+
+        double sum = 0.0;
+        for (double prob : probs) {
+            sum += prob;
+        }
+
+        System.out.println("Sum: " + sum);
+        System.out.println("Expected: 1.0");
+        System.out.println("Difference: " + Math.abs(sum - 1.0));
+    }
+}

@@ -1,0 +1,273 @@
+import javax.swing.*;
+import java.awt.*;
+import java.awt.event.*;
+import java.util.List;
+
+/**
+ * MLAntDemo - Demonstration of ML integration with AntSim
+ *
+ * This class demonstrates how to integrate the ML system with the existing simulation:
+ * - Shows real-time behavior classification
+ * - Collects training data during simulation
+ * - Displays ML predictions and analysis
+ * - Provides controls for training and prediction modes
+ */
+public class MLAntDemo extends JFrame {
+
+    private MLIntegration mlIntegration;
+    private EnhancedGamePanel simulationPanel;
+    private JTextArea analysisArea;
+    private JButton startTrainingButton;
+    private JButton stopTrainingButton;
+    private JButton predictButton;
+    private JButton reportButton;
+    private JLabel statusLabel;
+    private JProgressBar progressBar;
+
+    // Simulation state
+    private int nestX = 50;
+    private int nestY = 50;
+
+    public MLAntDemo() {
+        setTitle("AntSim ML Integration Demo");
+        setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+        setSize(1200, 800);
+
+        initializeML();
+        createUI();
+    }
+
+    /**
+     * Initialize ML integration
+     */
+    private void initializeML() {
+        mlIntegration = new MLIntegration();
+        mlIntegration.enable();
+
+        System.out.println("[ML] ML Integration initialized");
+    }
+
+    /**
+     * Create the user interface
+     */
+    private void createUI() {
+        setLayout(new BorderLayout());
+
+        // Main panel with simulation and controls
+        JPanel mainPanel = new JPanel(new BorderLayout());
+
+        // Simulation panel (placeholder - would use actual simulation)
+        simulationPanel = new EnhancedGamePanel();
+        mainPanel.add(simulationPanel, BorderLayout.CENTER);
+
+        // Control panel
+        JPanel controlPanel = createControlPanel();
+        mainPanel.add(controlPanel, BorderLayout.EAST);
+
+        add(mainPanel, BorderLayout.CENTER);
+
+        // Analysis area at bottom
+        analysisArea = new JTextArea(10, 50);
+        analysisArea.setEditable(false);
+        analysisArea.setFont(new MonospacedFont());
+        JScrollPane scrollPane = new JScrollPane(analysisArea);
+        add(scrollPane, BorderLayout.SOUTH);
+
+        // Status bar
+        statusLabel = new JLabel("ML Integration: Ready");
+        add(statusLabel, BorderLayout.NORTH);
+    }
+
+    /**
+     * Create control panel with ML controls
+     */
+    private JPanel createControlPanel() {
+        JPanel panel = new JPanel();
+        panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
+        panel.setPreferredSize(new Dimension(250, 0));
+
+        // Title
+        JLabel titleLabel = new JLabel("ML Controls");
+        titleLabel.setFont(titleLabel.getFont().deriveFont(Font.BOLD, 16f));
+        panel.add(titleLabel);
+        panel.add(Box.createVerticalStrut(20));
+
+        // Training controls
+        startTrainingButton = new JButton("Start Training Mode");
+        startTrainingButton.addActionListener(e -> startTraining());
+        panel.add(startTrainingButton);
+        panel.add(Box.createVerticalStrut(10));
+
+        stopTrainingButton = new JButton("Stop Training Mode");
+        stopTrainingButton.setEnabled(false);
+        stopTrainingButton.addActionListener(e -> stopTraining());
+        panel.add(stopTrainingButton);
+        panel.add(Box.createVerticalStrut(20));
+
+        // Prediction controls
+        predictButton = new JButton("Analyze Ant Behavior");
+        predictButton.addActionListener(e -> analyzeRandomAnt());
+        panel.add(predictButton);
+        panel.add(Box.createVerticalStrut(10));
+
+        // Report controls
+        reportButton = new JButton("Generate ML Report");
+        reportButton.addActionListener(e -> generateReport());
+        panel.add(reportButton);
+        panel.add(Box.createVerticalStrut(20));
+
+        // Progress bar
+        JLabel progressLabel = new JLabel("Data Collection Progress:");
+        panel.add(progressLabel);
+
+        progressBar = new JProgressBar(0, 1000);
+        progressBar.setStringPainted(true);
+        panel.add(progressBar);
+        panel.add(Box.createVerticalStrut(20));
+
+        // Statistics display
+        JPanel statsPanel = new JPanel(new GridLayout(0, 1));
+        statsPanel.setBorder(BorderFactory.createTitledBorder("ML Statistics"));
+
+        JLabel enabledLabel = new JLabel("ML Status: Enabled");
+        JLabel examplesLabel = new JLabel("Examples: 0");
+        JLabel accuracyLabel = new JLabel("Accuracy: N/A");
+
+        statsPanel.add(enabledLabel);
+        statsPanel.add(examplesLabel);
+        statsPanel.add(accuracyLabel);
+
+        panel.add(statsPanel);
+        panel.add(Box.createVerticalGlue());
+
+        // Instructions
+        JTextArea instructions = new JTextArea(5, 20);
+        instructions.setEditable(false);
+        instructions.setText("Instructions:\n" +
+                           "1. Click 'Start Training Mode' to collect data\n" +
+                           "2. Run simulation to gather examples\n" +
+                           "3. Click 'Stop Training Mode' to train\n" +
+                           "4. Use 'Analyze Ant' for predictions");
+        instructions.setLineWrap(true);
+        instructions.setWrapStyleWord(true);
+        panel.add(instructions);
+
+        return panel;
+    }
+
+    /**
+     * Start training mode
+     */
+    private void startTraining() {
+        mlIntegration.startTrainingMode();
+        startTrainingButton.setEnabled(false);
+        stopTrainingButton.setEnabled(true);
+        predictButton.setEnabled(false);
+        statusLabel.setText("ML Integration: Collecting training data...");
+        progressBar.setValue(0);
+
+        appendToAnalysis("Started training mode. Collecting behavior data...");
+        appendToAnalysis("Run the simulation to gather training examples.");
+    }
+
+    /**
+     * Stop training mode
+     */
+    private void stopTraining() {
+        mlIntegration.stopTrainingMode();
+        startTrainingButton.setEnabled(true);
+        stopTrainingButton.setEnabled(false);
+        predictButton.setEnabled(true);
+        statusLabel.setText("ML Integration: Training complete");
+
+        int examples = (Integer) mlIntegration.getStatistics().get("collectedExamples");
+        progressBar.setValue(Math.min(1000, examples));
+
+        appendToAnalysis("Stopped training mode. Collected " + examples + " examples.");
+        appendToAnalysis("Classifier has been trained with the collected data.");
+        appendToAnalysis("You can now use 'Analyze Ant Behavior' for predictions.");
+    }
+
+    /**
+     * Analyze a random ant's behavior
+     */
+    private void analyzeRandomAnt() {
+        // This would analyze an actual ant from the simulation
+        // For demo purposes, we'll show the analysis format
+
+        appendToAnalysis("=== Ant Behavior Analysis ===");
+        appendToAnalysis("Analyzing ant behavior...");
+
+        // Simulate analysis
+        String analysis = mlIntegration.analyzeAntBehavior(null, null, nestX, nestY);
+        appendToAnalysis(analysis);
+
+        statusLabel.setText("ML Integration: Analysis complete");
+    }
+
+    /**
+     * Generate comprehensive ML report
+     */
+    private void generateReport() {
+        String report = mlIntegration.generateReport();
+        appendToAnalysis(report);
+
+        // Also save to file
+        try {
+            String filename = "ml_report_" + System.currentTimeMillis() + ".txt";
+            java.io.PrintWriter writer = new java.io.PrintWriter(filename);
+            writer.println(report);
+            writer.close();
+
+            appendToAnalysis("Report saved to: " + filename);
+        } catch (Exception e) {
+            appendToAnalysis("Error saving report: " + e.getMessage());
+        }
+
+        statusLabel.setText("ML Integration: Report generated");
+    }
+
+    /**
+     * Append text to analysis area
+     */
+    private void appendToAnalysis(String text) {
+        analysisArea.append(text + "\n");
+        analysisArea.setCaretPosition(analysisArea.getDocument().getLength());
+    }
+
+    /**
+     * Update progress bar during data collection
+     */
+    public void updateProgress(int currentExamples) {
+        progressBar.setValue(Math.min(1000, currentExamples));
+    }
+
+    /**
+     * Monospaced font for text display
+     */
+    private static class MonospacedFont extends Font {
+        public MonospacedFont() {
+            super("Monospaced", Font.PLAIN, 12);
+        }
+    }
+
+    /**
+     * Main method to run the demo
+     */
+    public static void main(String[] args) {
+        SwingUtilities.invokeLater(() -> {
+            MLAntDemo demo = new MLAntDemo();
+            demo.setVisible(true);
+
+            System.out.println("=== ML AntSim Demo Started ===");
+            System.out.println("This demo shows how to integrate machine learning");
+            System.out.println("capabilities with the ant colony simulation.");
+            System.out.println("");
+            System.out.println("Key Features:");
+            System.out.println("1. Real-time behavior classification");
+            System.out.println("2. Automated data collection");
+            System.out.println("3. Training and prediction modes");
+            System.out.println("4. Performance monitoring and reporting");
+        });
+    }
+}

@@ -1,0 +1,62 @@
+import java.awt.*;
+import java.awt.event.*;
+import javax.swing.*;
+
+/**
+ * AutoStartScenario - Automatically clicks Start Scenario button
+ */
+public class AutoStartScenario {
+
+    public static void main(String[] args) {
+        try {
+            // Wait a moment for the window to load
+            Thread.sleep(2000);
+
+            // Find the SingleInvaderTest window
+            Window[] windows = Window.getWindows();
+            for (Window window : windows) {
+                if (window instanceof Frame) {
+                    Frame frame = (Frame) window;
+                    if (frame.getTitle().contains("Single Invader")) {
+                        System.out.println("✅ Found Single Invader Test window!");
+
+                        // Find the Start Scenario button
+                        startScenario(frame);
+                        return;
+                    }
+                }
+            }
+
+            System.out.println("❌ Could not find the test window.");
+            System.out.println("📍 Please click the 'Start Scenario' button manually.");
+
+        } catch (Exception e) {
+            System.out.println("❌ Error: " + e.getMessage());
+            System.out.println("📍 Please click the 'Start Scenario' button manually.");
+        }
+    }
+
+    private static void startScenario(Frame frame) {
+        // Find and click the Start button
+        findAndClickButton(frame, "Start Scenario");
+    }
+
+    private static void findAndClickButton(Container container, String buttonText) {
+        for (Component comp : container.getComponents()) {
+            if (comp instanceof JButton) {
+                JButton button = (JButton) comp;
+                if (button.getText().equals(buttonText)) {
+                    System.out.println("✅ Found '" + buttonText + "' button!");
+                    System.out.println("🖱️ Clicking button now...");
+
+                    // Simulate button click
+                    button.doClick();
+                    System.out.println("✅ Scenario started!");
+                    return;
+                }
+            } else if (comp instanceof Container) {
+                findAndClickButton((Container) comp, buttonText);
+            }
+        }
+    }
+}

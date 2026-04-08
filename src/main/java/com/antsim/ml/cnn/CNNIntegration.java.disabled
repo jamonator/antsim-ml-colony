@@ -1,0 +1,450 @@
+package com.antsim.ml.cnn;
+
+import java.util.*;
+import java.awt.image.BufferedImage;
+import java.awt.Graphics2D;
+import java.awt.Color;
+import com.antsim.ml.AntBehaviorClassifier;
+import com.antsim.ml.data.BehaviorDataCollector;
+import com.antsim.agents.Ant;
+
+/**
+ * CNNIntegration - Enhanced ML Integration with CNN Support
+ *
+ * Integrates the CNN behavior classifier with the existing AntSim system,
+ * providing seamless upgrade from the traditional decision tree classifier
+ * to modern deep learning approaches.
+ *
+ * Key Features:
+ * - Automatic fallback between CNN and traditional classifiers
+ * - Visual data capture and preprocessing
+ * - Training data collection for CNN
+ * - Performance comparison and monitoring
+ * - Real-time inference with confidence scores
+ */
+public class CNNIntegration {
+
+    private CNNBehaviorClassifier cnnClassifier;
+    private AntBehaviorClassifier traditionalClassifier;
+    private BehaviorDataCollector dataCollector;
+
+    // Configuration
+    private boolean preferCNN = true;
+    private boolean collectTrainingData = false;
+    private boolean enableVisualCapture = false;
+    private int visualCaptureResolution = 64;
+
+    // Performance tracking
+    private int cnnUsageCount = 0;
+    private int traditionalUsageCount = 0;
+    private List<Double> cnnConfidenceScores = new ArrayList<>();
+    private List<Double> traditionalConfidenceScores = new ArrayList<>();
+
+    // Visual capture buffer
+    private Map<String, BufferedImage> visualBuffer = new HashMap<>();
+
+    public CNNIntegration() {
+        this.cnnClassifier = new CNNBehaviorClassifier();
+        this.traditionalClassifier = new AntBehaviorClassifier();
+        this.dataCollector = new BehaviorDataCollector();
+
+        initializeSystem();
+    }
+
+    /**
+     * Initialize the CNN integration system
+     */
+    private void initializeSystem() {
+        System.out.println("[CNN Integration] Initializing CNN-based behavior classification...");
+
+        // Initialize CNN model
+        cnnClassifier.initializeModel();
+
+        // Check if trained model exists
+        Map<String, Object> cnnStats = cnnClassifier.getStatistics();
+        boolean cnnTrained = (boolean) cnnStats.get("modelTrained");
+
+        if (cnnTrained) {
+            System.out.println("[CNN Integration] Using trained CNN model");
+            preferCNN = true;
+        } else {
+            System.out.println("[CNN Integration] CNN not trained, using traditional classifier");
+            System.out.println("[CNN Integration] Collect training data with: startTrainingDataCollection()");
+            preferCNN = false;
+        }
+
+        System.out.println("[CNN Integration] System ready");
+    }
+
+    /**
+     * Classify ant behavior with automatic fallback
+     */
+    public CNNBehaviorClassifier.ClassificationResult classifyBehavior(
+            Ant ant, Object world, int nestX, int nestY) {
+
+        // Extract features using traditional classifier
+        AntBehaviorClassifier.BehaviorFeatures features =
+            traditionalClassifier.extractFeatures(ant, world, nestX, nestY);
+
+        // Get visual input if enabled
+        BufferedImage visualInput = captureVisualInput(ant, world);
+
+        // Collect training data if enabled
+        if (collectTrainingData) {
+            collectTrainingData(ant, features, visualInput, world, nestX, nestY);
+        }
+
+        // Try CNN first if preferred and available
+        if (preferCNN) {
+            try {
+                CNNBehaviorClassifier.ClassificationResult cnnResult =
+                    cnnClassifier.classifyBehavior(features, visualInput);
+
+                cnnUsageCount++;
+                cnnConfidenceScores.add(cnnResult.confidence);
+
+                // Fallback to traditional if confidence is too low
+                if (cnnResult.confidence < 0.3) {
+                    System.out.println("[CNN Integration] Low confidence (" +
+                        String.format("%.2f%%", cnnResult.confidence * 100) +
+                        "), using traditional classifier");
+                    return classifyWithTraditional(features);
+                }
+
+                return cnnResult;
+
+            } catch (Exception e) {
+                System.err.println("[CNN Integration] CNN classification failed: " + e.getMessage());
+                return classifyWithTraditional(features);
+            }
+        } else {
+            return classifyWithTraditional(features);
+        }
+    }
+
+    /**
+     * Classify using traditional decision tree
+     */
+    private CNNBehaviorClassifier.ClassificationResult classifyWithTraditional(
+            AntBehaviorClassifier.BehaviorFeatures features) {
+
+        AntBehaviorClassifier.BehaviorState traditionalState =
+            traditionalClassifier.classifyBehavior(features);
+
+        traditionalUsageCount++;
+
+        // Convert to CNN result format
+        double[] probabilities = new double[CNNBehaviorClassifier.BehaviorState.values().length];
+        probabilities[traditionalState.ordinal()] = 0.8; // High confidence for rules
+
+        CNNBehaviorClassifier.BehaviorState cnnState =
+            CNNBehaviorClassifier.BehaviorState.valueOf(traditionalState.name());
+
+        traditionalConfidenceScores.add(0.8);
+
+        return new CNNBehaviorClassifier.ClassificationResult(
+            cnnState, 0.8, probabilities, 1);
+    }
+
+    /**
+     * Capture visual input from ant's surroundings
+     */
+    private BufferedImage captureVisualInput(Ant ant, Object world) {
+        if (!enableVisualCapture) {
+            return null;
+        }
+
+        try {
+            int res = visualCaptureResolution;
+            BufferedImage image = new BufferedImage(res, res, BufferedImage.TYPE_INT_RGB);
+            Graphics2D g = image.createGraphics();
+
+            // Create visual representation of ant's local environment
+            // This is a simplified version - real implementation would capture
+            // actual visual data from the simulation world
+
+            // Background gradient based on ant position
+            int antX = (int) Math.min(ant.x, 63);
+            int antY = (int) Math.min(ant.y, 63);
+
+            // Draw ant's local environment
+            for (int y = 0; y < res; y++) {
+                for (int x = 0; x < res; x++) {
+                    // Distance from ant center
+                    double dist = Math.sqrt((x - antX/2.0) * (x - antX/2.0) +
+                                          (y - antY/2.0) * (y - antY/2.0));
+
+                    // Color based on distance (placeholder)
+                    int intensity = Math.max(0, 255 - (int)(dist * 4));
+                    Color color = ant.carryingFood ?
+                        new Color(intensity, intensity/2, 0) : // Orange when carrying
+                        new Color(intensity/2, intensity/2, intensity); // Blue otherwise
+
+                    g.setColor(color);
+                    g.fillRect(x, y, 1, 1);
+                }
+            }
+
+            g.dispose();
+            return image;
+
+        } catch (Exception e) {
+            System.err.println("[CNN Integration] Visual capture failed: " + e.getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * Collect training data for CNN
+     */
+    private void collectTrainingData(Ant ant, AntBehaviorClassifier.BehaviorFeatures features,
+                                     BufferedImage visualInput, Object world, int nestX, int nestY) {
+
+        try {
+            // Determine ground truth behavior state
+            AntBehaviorClassifier.BehaviorState trueState =
+                determineGroundTruth(ant, features, world, nestX, nestY);
+
+            // Create training example
+            CNNBehaviorClassifier.TrainingExample example =
+                new CNNBehaviorClassifier.TrainingExample(
+                    features, visualInput,
+                    CNNBehaviorClassifier.BehaviorState.valueOf(trueState.name()));
+
+            // Add to CNN training data
+            cnnClassifier.addTrainingExample(example);
+
+        } catch (Exception e) {
+            System.err.println("[CNN Integration] Training data collection failed: " + e.getMessage());
+        }
+    }
+
+    /**
+     * Determine ground truth behavior state for training
+     */
+    private AntBehaviorClassifier.BehaviorState determineGroundTruth(
+            Ant ant, AntBehaviorClassifier.BehaviorFeatures features,
+            Object world, int nestX, int nestY) {
+
+        // Use comprehensive rule-based system as ground truth
+        if (ant.carryingFood) {
+            return AntBehaviorClassifier.BehaviorState.RETURNING_WITH_FOOD;
+        } else if (features.hasPath && features.pathLength > 0) {
+            if (features.distanceToFood < features.distanceToNest) {
+                return AntBehaviorClassifier.BehaviorState.FOOD_BOUND;
+            } else {
+                return AntBehaviorClassifier.BehaviorState.NEST_BOUND;
+            }
+        } else if (features.nearTrail && features.localPheromoneStrength > 20) {
+            return AntBehaviorClassifier.BehaviorState.TRAIL_FOLLOWING;
+        } else if (features.velocity < 0.1) {
+            return AntBehaviorClassifier.BehaviorState.IDLE;
+        } else if (features.distanceToFood < 10 && features.velocity > 0.5) {
+            return AntBehaviorClassifier.BehaviorState.FORAGING;
+        } else {
+            return AntBehaviorClassifier.BehaviorState.EXPLORING;
+        }
+    }
+
+    /**
+     * Start training data collection
+     */
+    public void startTrainingDataCollection() {
+        collectTrainingData = true;
+        enableVisualCapture = true;
+        dataCollector.startCollection();
+        System.out.println("[CNN Integration] Started training data collection");
+        System.out.println("[CNN Integration] Run simulation to collect examples...");
+    }
+
+    /**
+     * Stop training data collection and train CNN
+     */
+    public void stopTrainingDataCollection() {
+        collectTrainingData = false;
+        enableVisualCapture = false;
+        dataCollector.stopCollection();
+
+        // Train the CNN
+        System.out.println("[CNN Integration] Training CNN with collected data...");
+        cnnClassifier.train();
+
+        // Switch to CNN preference
+        preferCNN = true;
+        System.out.println("[CNN Integration] CNN training complete, now using CNN classifier");
+    }
+
+    /**
+     * Get detailed behavior analysis
+     */
+    public String analyzeAntBehavior(Ant ant, Object world, int nestX, int nestY) {
+        StringBuilder analysis = new StringBuilder();
+
+        CNNBehaviorClassifier.ClassificationResult result = classifyBehavior(ant, world, nestX, nestY);
+
+        analysis.append("=== CNN-Enhanced Behavior Analysis ===\n");
+        analysis.append(String.format("Predicted State: %s\n", result.predictedState));
+        analysis.append(String.format("Confidence: %.2f%%\n", result.confidence * 100));
+        analysis.append(String.format("Inference Time: %dms\n", result.inferenceTimeMs));
+
+        analysis.append("\nProbability Distribution:\n");
+        for (int i = 0; i < result.probabilities.length; i++) {
+            CNNBehaviorClassifier.BehaviorState state = CNNBehaviorClassifier.BehaviorState.values()[i];
+            analysis.append(String.format("  %s: %.2f%%\n", state, result.probabilities[i] * 100));
+        }
+
+        analysis.append("\nClassifier Usage:\n");
+        analysis.append(String.format("  CNN: %d times\n", cnnUsageCount));
+        analysis.append(String.format("  Traditional: %d times\n", traditionalUsageCount));
+
+        return analysis.toString();
+    }
+
+    /**
+     * Generate comprehensive performance report
+     */
+    public String generatePerformanceReport() {
+        StringBuilder report = new StringBuilder();
+        report.append("=== CNN Integration Performance Report ===\n\n");
+
+        // CNN statistics
+        report.append("CNN Classifier:\n");
+        report.append(cnnClassifier.generateReport());
+        report.append("\n");
+
+        // Usage statistics
+        report.append("Classifier Usage:\n");
+        int totalUsage = cnnUsageCount + traditionalUsageCount;
+        if (totalUsage > 0) {
+            double cnnPercentage = (cnnUsageCount * 100.0) / totalUsage;
+            report.append(String.format("  CNN: %d (%.1f%%)\n", cnnUsageCount, cnnPercentage));
+            report.append(String.format("  Traditional: %d (%.1f%%)\n", traditionalUsageCount, 100 - cnnPercentage));
+        }
+        report.append("\n");
+
+        // Confidence analysis
+        if (!cnnConfidenceScores.isEmpty()) {
+            double avgCNNConfidence = cnnConfidenceScores.stream()
+                .mapToDouble(Double::doubleValue).average().orElse(0.0);
+            report.append(String.format("Average CNN Confidence: %.2f%%\n", avgCNNConfidence * 100));
+        }
+
+        if (!traditionalConfidenceScores.isEmpty()) {
+            double avgTraditionalConfidence = traditionalConfidenceScores.stream()
+                .mapToDouble(Double::doubleValue).average().orElse(0.0);
+            report.append(String.format("Average Traditional Confidence: %.2f%%\n", avgTraditionalConfidence * 100));
+        }
+
+        // Performance comparison
+        report.append("\n");
+        report.append(cnnClassifier.compareWithTraditional(traditionalClassifier));
+
+        return report.toString();
+    }
+
+    /**
+     * Configure settings
+     */
+    public void setPreferCNN(boolean prefer) {
+        this.preferCNN = prefer;
+        System.out.println("[CNN Integration] Now preferring: " +
+            (prefer ? "CNN classifier" : "traditional classifier"));
+    }
+
+    public void setVisualCaptureResolution(int resolution) {
+        this.visualCaptureResolution = resolution;
+        System.out.println("[CNN Integration] Visual capture resolution: " + resolution);
+    }
+
+    public void setEnableVisualCapture(boolean enable) {
+        this.enableVisualCapture = enable;
+        System.out.println("[CNN Integration] Visual capture: " +
+            (enable ? "enabled" : "disabled"));
+    }
+
+    /**
+     * Get statistics
+     */
+    public Map<String, Object> getStatistics() {
+        Map<String, Object> stats = new HashMap<>();
+
+        stats.put("preferCNN", preferCNN);
+        stats.put("collectTrainingData", collectTrainingData);
+        stats.put("enableVisualCapture", enableVisualCapture);
+        stats.put("cnnUsageCount", cnnUsageCount);
+        stats.put("traditionalUsageCount", traditionalUsageCount);
+        stats.put("totalUsage", cnnUsageCount + traditionalUsageCount);
+
+        // CNN statistics
+        stats.putAll(cnnClassifier.getStatistics());
+
+        return stats;
+    }
+
+    /**
+     * Get the underlying CNN classifier
+     */
+    public CNNBehaviorClassifier getCNNClassifier() {
+        return cnnClassifier;
+    }
+
+    /**
+     * Reset the integration
+     */
+    public void reset() {
+        cnnClassifier.reset();
+        cnnUsageCount = 0;
+        traditionalUsageCount = 0;
+        cnnConfidenceScores.clear();
+        traditionalConfidenceScores.clear();
+        visualBuffer.clear();
+
+        System.out.println("[CNN Integration] Reset complete");
+    }
+
+    /**
+     * Demo usage
+     */
+    public static void demonstrateUsage() {
+        System.out.println("=== CNN Integration Usage Demo ===\n");
+
+        CNNIntegration integration = new CNNIntegration();
+
+        // Option 1: Use CNN directly (if trained)
+        System.out.println("1. Direct Classification:");
+        System.out.println("   CNNBehaviorClassifier.ClassificationResult result =");
+        System.out.println("       integration.classifyBehavior(ant, world, nestX, nestY);");
+        System.out.println("   System.out.println(result);");
+
+        // Option 2: Collect training data first
+        System.out.println("\n2. Training Data Collection:");
+        System.out.println("   integration.startTrainingDataCollection();");
+        System.out.println("   // Run simulation...");
+        System.out.println("   integration.stopTrainingDataCollection();");
+
+        // Option 3: Performance analysis
+        System.out.println("\n3. Performance Analysis:");
+        System.out.println("   String report = integration.generatePerformanceReport();");
+        System.out.println("   System.out.println(report);");
+
+        // Option 4: Detailed behavior analysis
+        System.out.println("\n4. Detailed Analysis:");
+        System.out.println("   String analysis = integration.analyzeAntBehavior(ant, world, nestX, nestY);");
+        System.out.println("   System.out.println(analysis);");
+
+        System.out.println("\n=== Configuration ===");
+        System.out.println("- Prefer CNN: integration.setPreferCNN(true/false);");
+        System.out.println("- Visual capture: integration.setEnableVisualCapture(true);");
+        System.out.println("- Resolution: integration.setVisualCaptureResolution(64);");
+
+        System.out.println("\n=== Integration Points ===");
+        System.out.println("Replace existing MLIntegration with CNNIntegration:");
+        System.out.println("  OLD: MLIntegration ml = new MLIntegration();");
+        System.out.println("  NEW: CNNIntegration ml = new CNNIntegration();");
+        System.out.println("  The interface remains compatible!");
+    }
+
+    public static void main(String[] args) {
+        demonstrateUsage();
+    }
+}

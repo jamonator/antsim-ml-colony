@@ -1,0 +1,732 @@
+package com.antsim.ui;
+
+import javafx.application.Application;
+import javafx.application.Platform;
+import javafx.embed.swing.SwingNode;
+import javafx.scene.Scene;
+import javafx.scene.canvas.Canvas;
+import javafx.scene.control.CheckBox;
+import javafx.scene.control.ComboBox;
+import javafx.scene.control.Label;
+import javafx.scene.control.Slider;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.VBox;
+import javafx.scene.image.PixelBuffer;
+import javafx.scene.image.PixelFormat;
+import javafx.scene.image.WritableImage;
+import javafx.stage.Stage;
+import javax.swing.*;
+import java.awt.*;
+import java.awt.image.BufferedImage;
+import java.awt.image.DataBufferInt;
+import java.nio.IntBuffer;
+import java.util.HashMap;
+import java.util.Map;
+
+/**
+ * High-performance pixel rendering system using JavaFX PixelBuffer API.
+ * Implements zero-copy pixel manipulation with 1D primitive arrays for optimal cache performance.
+ * Target: 60+ FPS with thousands of agents.
+ */
+public class PixelRenderer extends Application {
+
+    // ==================== PIXEL DATA STRUCTURES ====================
+
+    /**
+     * 1D primitive array for grid storage - cache-friendly linear layout
+     * Uses int[] instead of int[][] for better performance (10x+ faster in tight loops)
+     */
+    private int[] pixelData;
+    private int[] pixelDataFrontBuffer;  // Double buffering front buffer
+    private int[] pixelDataBackBuffer;   // Double buffering back buffer
+
+    /**
+     * NIO IntBuffer for zero-copy JavaFX rendering
+     * PixelBuffer API allows direct access without data copying
+     */
+    private IntBuffer pixelBuffer;
+
+    /**
+     * PixelBuffer wrapper for JavaFX rendering
+     */
+    private PixelBuffer<IntBuffer> javafxPixelBuffer;
+    private WritableImage writableImage;
+
+    // ==================== RENDERING CONFIGURATION ====================
+
+    public enum VisualizationMode {
+        NORMAL("Normal View"),
+        PHEROMONES("Pheromone Trails"),
+        HEAT_MAP("Activity Heat Map"),
+        TERRAIN("Terrain Only"),
+        ANT_DENSITY("Ant Density");
+
+        private final String displayName;
+        VisualizationMode(String displayName) {
+            this.displayName = displayName;
+        }
+
+        @Override
+        public String toString() {
+            return displayName;
+        }
+    }
+
+    private VisualizationMode currentMode = VisualizationMode.NORMAL;
+    private int zoomLevel = 1;
+    private int panX = 0;
+    private int panY = 0;
+
+    // ==================== COLOR MAPPING SYSTEM ====================
+
+    /**
+     * Pre-computed color palette for fast rendering
+     * Using integer colors in ARGB format for direct pixel writing
+     */
+    private static final int COLOR_DIRT = 0xFF503C28;      // RGB(80, 60, 40)
+    private static final int COLOR_TUNNEL = 0xFFD3D3D3;    // RGB(211, 211, 211)
+    private static final int COLOR_FOOD = 0xFF00FF00;      // RGB(0, 255, 0)
+    private static final int COLOR_ANT = 0xFFFF0000;       // RGB(255, 0, 0)
+    private static final int COLOR_ANT_WITH_FOOD = 0xFFFFFF00; // RGB(255, 255, 0)
+    private static final int COLOR_QUEEN = 0xFF000000;     // RGB(0, 0, 0)
+    private static final int COLOR_EGG = 0xFFFF69B4;       // RGB(255, 105, 180)
+
+    /**
+     * Pheromone trail color cache using golden angle spacing
+     * Pre-computed to avoid runtime HSB to RGB conversion
+     */
+    private final Map<Integer, Integer> trailColorCache = new HashMap<>();
+    private static final float GOLDEN_ANGLE = 137.508f;
+    private static final int MAX_TRAIL_COLORS = 1000;
+
+    /**
+     * Heat map color gradient for activity visualization
+     */
+    private static final int[] HEAT_MAP_COLORS = new int[256];
+    static {
+        // Pre-compute heat map gradient from blue (cold) to red (hot)
+        for (int i = 0; i < 256; i++) {
+            float ratio = i / 255.0f;
+            int r = (int)(Math.min(255, ratio * 2 * 255));
+            int g = (int)(Math.max(0, Math.min(255, (ratio - 0.5f) * 2 * 255)));
+            int b = (int)(Math.max(0, Math.min(255, (1 - ratio) * 2 * 255)));
+            HEAT_MAP_COLORS[i] = (0xFF << 24) | (r << 16) | (g << 8) | b;
+        }
+    }
+
+    // ==================== PERFORMANCE METRICS ====================
+
+    private long frameCount = 0;
+    private long lastFpsUpdate = System.currentTimeMillis();
+    private int currentFps = 0;
+    private long renderTimeNs = 0;
+    private long lastFrameTime = System.nanoTime();
+
+    // ==================== SIMULATION DATA ====================
+
+    private Tile[][] world;
+    private java.util.List<Ant> antsList;
+    private java.util.List<Egg> eggsList;
+    private int worldWidth;
+    private int worldHeight;
+    private int displayWidth;
+    private int displayHeight;
+
+    // ==================== UI COMPONENTS ====================
+
+    private Canvas canvas;
+    private Label fpsLabel;
+    private Label infoLabel;
+
+    // ==================== INITIALIZATION ====================
+
+    @Override
+    public void start(Stage primaryStage) {
+        System.out.println("[PixelRenderer] Initializing high-performance pixel rendering system");
+
+        // Pre-compute trail colors
+        precomputeTrailColors();
+
+        // Setup UI
+        VBox root = new VBox();
+
+        // Control panel
+        HBox controls = new HBox(10);
+        controls.setStyle("-fx-padding: 10; -fx-background-color: #333;");
+
+        // Visualization mode selector
+        ComboBox<VisualizationMode> modeCombo = new ComboBox<>();
+        modeCombo.getItems().addAll(VisualizationMode.values());
+        modeCombo.setValue(currentMode);
+        modeCombo.setOnAction(e -> {
+            currentMode = modeCombo.getValue();
+            System.out.println("[PixelRenderer] Visualization mode changed to: " + currentMode);
+        });
+
+        // Zoom slider
+        Slider zoomSlider = new Slider(1, 8, 1);
+        zoomSlider.setShowTickLabels(true);
+        zoomSlider.setShowTickMarks(true);
+        zoomSlider.valueProperty().addListener((obs, oldVal, newVal) -> {
+            zoomLevel = newVal.intValue();
+            System.out.println("[PixelRenderer] Zoom level: " + zoomLevel);
+        });
+
+        // Show pheromones checkbox
+        CheckBox showPheromones = new CheckBox("Show Pheromones");
+        showPheromones.setSelected(true);
+
+        // FPS label
+        fpsLabel = new Label("FPS: 0");
+        fpsLabel.setStyle("-fx-text-fill: white;");
+
+        // Info label
+        infoLabel = new Label();
+        infoLabel.setStyle("-fx-text-fill: white;");
+
+        controls.getChildren().addAll(
+            new Label("View Mode:"), modeCombo,
+            new Label("Zoom:"), zoomSlider,
+            showPheromones,
+            fpsLabel, infoLabel
+        );
+
+        // Canvas for rendering
+        canvas = new Canvas(800, 600);
+        canvas.setWidth(800);
+        canvas.setHeight(600);
+
+        root.getChildren().addAll(controls, canvas);
+
+        Scene scene = new Scene(root, 800, 700);
+        primaryStage.setTitle("AntSim - High Performance Pixel Renderer");
+        primaryStage.setScene(scene);
+        primaryStage.show();
+
+        // Initialize pixel buffers
+        initializePixelBuffers(800, 600);
+
+        // Setup render loop
+        setupRenderLoop();
+
+        System.out.println("[PixelRenderer] Initialization complete");
+    }
+
+    /**
+     * Pre-compute trail colors using golden angle spacing
+     * This avoids expensive HSB to RGB conversions during rendering
+     */
+    private void precomputeTrailColors() {
+        System.out.println("[PixelRenderer] Pre-computing " + MAX_TRAIL_COLORS + " trail colors");
+        for (int i = 0; i < MAX_TRAIL_COLORS; i++) {
+            float hue = (i * GOLDEN_ANGLE) % 360;
+            float saturation = 0.85f;
+            float brightness = 0.95f;
+
+            java.awt.Color color = java.awt.Color.getHSBColor(hue / 360f, saturation, brightness);
+            // Convert to ARGB integer format
+            int argb = (0xFF << 24) | (color.getRed() << 16) | (color.getGreen() << 8) | color.getBlue();
+            trailColorCache.put(i, argb);
+        }
+    }
+
+    /**
+     * Initialize pixel buffers with zero-copy JavaFX PixelBuffer
+     * This is the key to high-performance rendering
+     */
+    private void initializePixelBuffers(int width, int height) {
+        this.displayWidth = width;
+        this.displayHeight = height;
+
+        int pixelCount = width * height;
+
+        // Allocate 1D primitive arrays for double buffering
+        // Using int[] for ARGB pixel data (most efficient for JavaFX)
+        pixelDataFrontBuffer = new int[pixelCount];
+        pixelDataBackBuffer = new int[pixelCount];
+
+        // Wrap back buffer in NIO IntBuffer for zero-copy access
+        pixelBuffer = IntBuffer.wrap(pixelDataBackBuffer);
+
+        // Create JavaFX PixelBuffer with direct buffer access
+        // This eliminates data copying between CPU and GPU
+        javafxPixelBuffer = new PixelBuffer<>(
+            width, height,
+            pixelBuffer,
+            PixelFormat.getIntArgbPreInstance()
+        );
+
+        // Create WritableImage backed by our PixelBuffer
+        writableImage = new WritableImage(javafxPixelBuffer);
+
+        System.out.println("[PixelRenderer] Pixel buffers initialized: " + width + "x" + height);
+        System.out.println("[PixelRenderer] Memory allocated: " + (pixelCount * 4 * 2 / 1024) + " KB (double buffered)");
+    }
+
+    // ==================== RENDERING PIPELINE ====================
+
+    /**
+     * Main rendering loop using fixed timestep
+     * Implements double buffering with zero-copy pixel updates
+     */
+    private void setupRenderLoop() {
+        final int TARGET_FPS = 60;
+        final long FRAME_TIME_NS = 1_000_000_000 / TARGET_FPS;
+
+        Thread renderThread = new Thread(() -> {
+            while (true) {
+                long frameStart = System.nanoTime();
+
+                try {
+                    // Update simulation state
+                    updateSimulation();
+
+                    // Render to back buffer
+                    renderFrame();
+
+                    // Swap buffers and update JavaFX
+                    swapBuffers();
+
+                    // Update UI on JavaFX thread
+                    Platform.runLater(this::updateCanvas);
+
+                    // Calculate frame time and sleep if needed
+                    long frameEnd = System.nanoTime();
+                    long elapsedNs = frameEnd - frameStart;
+                    renderTimeNs = elapsedNs;
+
+                    long sleepTimeNs = FRAME_TIME_NS - elapsedNs;
+                    if (sleepTimeNs > 0) {
+                        long sleepTimeMs = sleepTimeNs / 1_000_000;
+                        Thread.sleep(sleepTimeMs);
+                    }
+
+                    // Update FPS counter
+                    updateFpsCounter();
+
+                } catch (Exception e) {
+                    System.err.println("[ERROR] Render loop error: " + e.getMessage());
+                    e.printStackTrace();
+                }
+            }
+        }, "RenderThread");
+
+        renderThread.setDaemon(true);
+        renderThread.start();
+
+        System.out.println("[PixelRenderer] Render loop started (target: " + TARGET_FPS + " FPS)");
+    }
+
+    /**
+     * Render complete frame to back buffer using direct pixel manipulation
+     * This is the performance-critical section - optimized for cache efficiency
+     */
+    private void renderFrame() {
+        if (world == null || worldWidth == 0 || worldHeight == 0) {
+            return;
+        }
+
+        int[] buffer = pixelDataBackBuffer;
+        int bufferWidth = displayWidth;
+        int bufferHeight = displayHeight;
+
+        // Apply zoom and pan
+        int zoomedWidth = bufferWidth / zoomLevel;
+        int zoomedHeight = bufferHeight / zoomLevel;
+
+        int startX = Math.max(0, panX);
+        int startY = Math.max(0, panY);
+        int endX = Math.min(worldWidth, startX + zoomedWidth);
+        int endY = Math.min(worldHeight, startY + zoomedHeight);
+
+        // Clear buffer with background color
+        java.util.Arrays.fill(buffer, COLOR_DIRT);
+
+        // Render based on visualization mode
+        switch (currentMode) {
+            case NORMAL:
+                renderNormalMode(buffer, startX, startY, endX, endY);
+                break;
+            case PHEROMONES:
+                renderPheromoneMode(buffer, startX, startY, endX, endY);
+                break;
+            case HEAT_MAP:
+                renderHeatMapMode(buffer, startX, startY, endX, endY);
+                break;
+            case TERRAIN:
+                renderTerrainMode(buffer, startX, startY, endX, endY);
+                break;
+            case ANT_DENSITY:
+                renderAntDensityMode(buffer, startX, startY, endX, endY);
+                break;
+        }
+    }
+
+    /**
+     * Normal mode rendering with tiles, ants, and pheromones
+     * Optimized with direct array access and minimal branching
+     */
+    private void renderNormalMode(int[] buffer, int startX, int startY, int endX, int endY) {
+        for (int y = startY; y < endY; y++) {
+            for (int x = startX; x < endX; x++) {
+                int bufferIndex = ((y - startY) * zoomLevel) * displayWidth + ((x - startX) * zoomLevel);
+
+                if (bufferIndex >= buffer.length) continue;
+
+                Tile tile = world[x][y];
+                int pixelColor = COLOR_DIRT;
+
+                // Determine base tile color
+                switch (tile.type) {
+                    case DIRT:
+                        pixelColor = COLOR_DIRT;
+                        break;
+                    case TUNNEL:
+                        pixelColor = COLOR_TUNNEL;
+                        break;
+                    case FOOD:
+                        pixelColor = COLOR_FOOD;
+                        break;
+                }
+
+                // Apply pheromone overlay
+                if (tile.pheromoneStrength > 0) {
+                    int alpha = Math.min(255, (int)(tile.pheromoneStrength * 2.55));
+                    if (alpha > 128) { // Only show strong pheromones
+                        pixelColor = blendWithAlpha(pixelColor, 0xFF0000FF, alpha); // Blue tint
+                    }
+                }
+
+                // Fill zoomed pixels
+                for (int zy = 0; zy < zoomLevel && (bufferIndex + zy * displayWidth) < buffer.length; zy++) {
+                    for (int zx = 0; zx < zoomLevel && (bufferIndex + zx) < buffer.length; zx++) {
+                        int idx = bufferIndex + zy * displayWidth + zx;
+                        if (idx < buffer.length) {
+                            buffer[idx] = pixelColor;
+                        }
+                    }
+                }
+            }
+        }
+
+        // Render ants
+        for (Ant ant : antsList) {
+            if (ant.x >= startX && ant.x < endX && ant.y >= startY && ant.y < endY) {
+                int bufferIndex = ((ant.y - startY) * zoomLevel) * displayWidth + ((ant.x - startX) * zoomLevel);
+                int antColor = ant.isQueen() ? COLOR_QUEEN :
+                              (ant.carryingFood ? COLOR_ANT_WITH_FOOD : COLOR_ANT);
+
+                // Draw ant with zoom
+                for (int zy = 0; zy < zoomLevel && (bufferIndex + zy * displayWidth) < buffer.length; zy++) {
+                    for (int zx = 0; zx < zoomLevel && (bufferIndex + zx) < buffer.length; zx++) {
+                        int idx = bufferIndex + zy * displayWidth + zx;
+                        if (idx < buffer.length) {
+                            buffer[idx] = antColor;
+                        }
+                    }
+                }
+            }
+        }
+
+        // Render eggs
+        for (Egg egg : eggsList) {
+            int ex = egg.getX();
+            int ey = egg.getY();
+            if (ex >= startX && ex < endX && ey >= startY && ey < endY) {
+                int bufferIndex = ((ey - startY) * zoomLevel) * displayWidth + ((ex - startX) * zoomLevel);
+
+                // Draw egg with zoom
+                for (int zy = 0; zy < zoomLevel && (bufferIndex + zy * displayWidth) < buffer.length; zy++) {
+                    for (int zx = 0; zx < zoomLevel && (bufferIndex + zx) < buffer.length; zx++) {
+                        int idx = bufferIndex + zy * displayWidth + zx;
+                        if (idx < buffer.length) {
+                            buffer[idx] = COLOR_EGG;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Pheromone-only visualization mode
+     * Shows trails with different colors using golden angle spacing
+     */
+    private void renderPheromoneMode(int[] buffer, int startX, int startY, int endX, int endY) {
+        for (int y = startY; y < endY; y++) {
+            for (int x = startX; x < endX; x++) {
+                int bufferIndex = ((y - startY) * zoomLevel) * displayWidth + ((x - startX) * zoomLevel);
+
+                if (bufferIndex >= buffer.length) continue;
+
+                Tile tile = world[x][y];
+                int pixelColor = COLOR_DIRT;
+
+                if (tile.pheromoneStrength > 0) {
+                    // Get the most prominent trail ID
+                    java.util.Set<Integer> trailIDs = tile.getPheromoneTrailIDs();
+                    if (!trailIDs.isEmpty()) {
+                        Integer trailID = trailIDs.iterator().next();
+                        Integer cachedColor = trailColorCache.get(trailID % MAX_TRAIL_COLORS);
+                        if (cachedColor != null) {
+                            int alpha = Math.min(255, (int)(tile.pheromoneStrength * 2.55));
+                            pixelColor = blendWithAlpha(COLOR_DIRT, cachedColor, alpha);
+                        }
+                    }
+                }
+
+                // Fill zoomed pixels
+                for (int zy = 0; zy < zoomLevel && (bufferIndex + zy * displayWidth) < buffer.length; zy++) {
+                    for (int zx = 0; zx < zoomLevel && (bufferIndex + zx) < buffer.length; zx++) {
+                        int idx = bufferIndex + zy * displayWidth + zx;
+                        if (idx < buffer.length) {
+                            buffer[idx] = pixelColor;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Heat map visualization showing ant activity
+     */
+    private void renderHeatMapMode(int[] buffer, int startX, int startY, int endX, int endY) {
+        // Create activity density map
+        int[][] activityMap = new int[endX - startX][endY - startY];
+
+        for (Ant ant : antsList) {
+            if (ant.x >= startX && ant.x < endX && ant.y >= startY && ant.y < endY) {
+                activityMap[ant.x - startX][ant.y - startY]++;
+            }
+        }
+
+        for (int y = startY; y < endY; y++) {
+            for (int x = startX; x < endX; x++) {
+                int bufferIndex = ((y - startY) * zoomLevel) * displayWidth + ((x - startX) * zoomLevel);
+
+                if (bufferIndex >= buffer.length) continue;
+
+                int activity = activityMap[x - startX][y - startY];
+                int heatIndex = Math.min(255, activity * 50);
+                int pixelColor = HEAT_MAP_COLORS[heatIndex];
+
+                // Fill zoomed pixels
+                for (int zy = 0; zy < zoomLevel && (bufferIndex + zy * displayWidth) < buffer.length; zy++) {
+                    for (int zx = 0; zx < zoomLevel && (bufferIndex + zx) < buffer.length; zx++) {
+                        int idx = bufferIndex + zy * displayWidth + zx;
+                        if (idx < buffer.length) {
+                            buffer[idx] = pixelColor;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Terrain-only visualization
+     */
+    private void renderTerrainMode(int[] buffer, int startX, int startY, int endX, int endY) {
+        for (int y = startY; y < endY; y++) {
+            for (int x = startX; x < endX; x++) {
+                int bufferIndex = ((y - startY) * zoomLevel) * displayWidth + ((x - startX) * zoomLevel);
+
+                if (bufferIndex >= buffer.length) continue;
+
+                Tile tile = world[x][y];
+                int pixelColor;
+
+                switch (tile.type) {
+                    case DIRT:
+                        pixelColor = COLOR_DIRT;
+                        break;
+                    case TUNNEL:
+                        pixelColor = COLOR_TUNNEL;
+                        break;
+                    case FOOD:
+                        pixelColor = COLOR_FOOD;
+                        break;
+                    default:
+                        pixelColor = COLOR_DIRT;
+                }
+
+                // Fill zoomed pixels
+                for (int zy = 0; zy < zoomLevel && (bufferIndex + zy * displayWidth) < buffer.length; zy++) {
+                    for (int zx = 0; zx < zoomLevel && (bufferIndex + zx) < buffer.length; zx++) {
+                        int idx = bufferIndex + zy * displayWidth + zx;
+                        if (idx < buffer.length) {
+                            buffer[idx] = pixelColor;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Ant density visualization
+     */
+    private void renderAntDensityMode(int[] buffer, int startX, int startY, int endX, int endY) {
+        // Count ants per tile
+        int[][] antDensity = new int[endX - startX][endY - startY];
+
+        for (Ant ant : antsList) {
+            if (ant.x >= startX && ant.x < endX && ant.y >= startY && ant.y < endY) {
+                antDensity[ant.x - startX][ant.y - startY]++;
+            }
+        }
+
+        for (int y = startY; y < endY; y++) {
+            for (int x = startX; x < endX; x++) {
+                int bufferIndex = ((y - startY) * zoomLevel) * displayWidth + ((x - startX) * zoomLevel);
+
+                if (bufferIndex >= buffer.length) continue;
+
+                int density = antDensity[x - startX][y - startY];
+                int intensity = Math.min(255, density * 100);
+                int pixelColor = (0xFF << 24) | (intensity << 16) | (intensity << 8) | intensity;
+
+                // Fill zoomed pixels
+                for (int zy = 0; zy < zoomLevel && (bufferIndex + zy * displayWidth) < buffer.length; zy++) {
+                    for (int zx = 0; zx < zoomLevel && (bufferIndex + zx) < buffer.length; zx++) {
+                        int idx = bufferIndex + zy * displayWidth + zx;
+                        if (idx < buffer.length) {
+                            buffer[idx] = pixelColor;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ==================== BUFFER MANAGEMENT ====================
+
+    /**
+     * Swap front and back buffers (double buffering)
+     * This prevents tearing and ensures smooth animation
+     */
+    private void swapBuffers() {
+        int[] temp = pixelDataFrontBuffer;
+        pixelDataFrontBuffer = pixelDataBackBuffer;
+        pixelDataBackBuffer = temp;
+
+        // Update the PixelBuffer to point to the new front buffer
+        pixelBuffer = IntBuffer.wrap(pixelDataFrontBuffer);
+        javafxPixelBuffer.updateBuffer(pb -> pixelBuffer);
+    }
+
+    /**
+     * Update canvas on JavaFX Application Thread
+     */
+    private void updateCanvas() {
+        if (writableImage != null) {
+            javafx.scene.image.ImageView imageView = new javafx.scene.image.ImageView(writableImage);
+            // Draw image to canvas
+            javafx.scene.graphics.GraphicsContext gc = canvas.getGraphicsContext2D();
+            gc.drawImage(imageView, 0, 0);
+        }
+    }
+
+    // ==================== SIMULATION UPDATE ====================
+
+    /**
+     * Update simulation state
+     * This would integrate with the existing GamePanel simulation logic
+     */
+    private void updateSimulation() {
+        // This would integrate with the existing AntSimulator update logic
+        // For now, it's a placeholder to demonstrate the rendering system
+    }
+
+    // ==================== UTILITY METHODS ====================
+
+    /**
+     * Blend two colors with alpha compositing
+     * Optimized for integer color operations
+     */
+    private int blendWithAlpha(int baseColor, int overlayColor, int alpha) {
+        int baseR = (baseColor >> 16) & 0xFF;
+        int baseG = (baseColor >> 8) & 0xFF;
+        int baseB = baseColor & 0xFF;
+
+        int overlayR = (overlayColor >> 16) & 0xFF;
+        int overlayG = (overlayColor >> 8) & 0xFF;
+        int overlayB = overlayColor & 0xFF;
+
+        int blendedR = (overlayR * alpha + baseR * (255 - alpha)) / 255;
+        int blendedG = (overlayG * alpha + baseG * (255 - alpha)) / 255;
+        int blendedB = (overlayB * alpha + baseB * (255 - alpha)) / 255;
+
+        return (0xFF << 24) | (blendedR << 16) | (blendedG << 8) | blendedB;
+    }
+
+    /**
+     * Update FPS counter
+     */
+    private void updateFpsCounter() {
+        frameCount++;
+        long currentTime = System.currentTimeMillis();
+
+        if (currentTime - lastFpsUpdate >= 1000) {
+            currentFps = (int)(frameCount * 1000 / (currentTime - lastFpsUpdate));
+            frameCount = 0;
+            lastFpsUpdate = currentTime;
+
+            // Update UI
+            Platform.runLater(() -> {
+                fpsLabel.setText(String.format("FPS: %d | Render: %.2f ms",
+                    currentFps, renderTimeNs / 1_000_000.0));
+
+                if (world != null) {
+                    infoLabel.setText(String.format("World: %dx%d | Ants: %d | Zoom: %dx",
+                        worldWidth, worldHeight,
+                        antsList != null ? antsList.size() : 0,
+                        zoomLevel));
+                }
+            });
+        }
+    }
+
+    // ==================== PUBLIC API ====================
+
+    /**
+     * Set simulation data for rendering
+     */
+    public void setSimulationData(Tile[][] world, java.util.List<Ant> ants, java.util.List<Egg> eggs) {
+        this.world = world;
+        this.antsList = ants;
+        this.eggsList = eggs;
+
+        if (world != null && world.length > 0) {
+            this.worldWidth = world.length;
+            this.worldHeight = world[0].length;
+        }
+    }
+
+    /**
+     * Set pan position
+     */
+    public void setPan(int x, int y) {
+        this.panX = Math.max(0, x);
+        this.panY = Math.max(0, y);
+    }
+
+    /**
+     * Get current performance metrics
+     */
+    public String getPerformanceMetrics() {
+        return String.format("FPS: %d | Render Time: %.2f ms | World: %dx%d | Ants: %d",
+            currentFps,
+            renderTimeNs / 1_000_000.0,
+            worldWidth, worldHeight,
+            antsList != null ? antsList.size() : 0);
+    }
+
+    /**
+     * Main entry point for testing
+     */
+    public static void main(String[] args) {
+        launch(args);
+    }
+}

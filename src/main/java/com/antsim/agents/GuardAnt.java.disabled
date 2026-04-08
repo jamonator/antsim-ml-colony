@@ -1,0 +1,494 @@
+import java.awt.Color;
+import java.util.List;
+import java.util.Random;
+
+/**
+ * GuardAnt - An ant with guard behavior for colony defense
+ *
+ * Compatible with the existing AntSim Tile[][] world system.
+ */
+public class GuardAnt extends Ant {
+
+    // Guard behavior states
+    public enum GuardState {
+        PATROLLING,     // Systematic perimeter patrol
+        INVESTIGATING,  // Checking potential threats
+        ALERTING,       // Raising colony alarm
+        DEFENDING,      // Active defense against threats
+        RESTING         // Recovering energy
+    }
+
+    // Threat levels
+    public enum ThreatLevel {
+        NONE(0.0),
+        LOW(0.3),
+        MEDIUM(0.6),
+        HIGH(0.8),
+        CRITICAL(1.0);
+
+        private final double severity;
+        ThreatLevel(double severity) { this.severity = severity; }
+        public double getSeverity() { return severity; }
+    }
+
+    // Guard-specific attributes
+    private GuardState currentState;
+    private GuardState previousState;
+    private long stateChangeTime;
+
+    // Patrol system
+    private int[] patrolTarget;
+    private int patrolIndex;
+    private static final int PATROL_POINTS = 8;
+    private double patrolRadius;
+
+    // Threat detection
+    private ThreatLevel currentThreatLevel;
+    private int[] detectedThreat;
+
+    // Energy system
+    private int energy;
+    private static final int MAX_ENERGY = 1000;
+    private static final int PATROL_ENERGY_COST = 1;
+    private static final int DEFEND_ENERGY_COST = 5;
+    private static final int RESTING_RECOVERY = 5;
+
+    // Guard identification
+    private final int guardId;
+    private static int nextGuardId = 1;
+
+    // Store nest coordinates for guards
+    private final int nestX;
+    private final int nestY;
+
+    // Random for behavior variation
+    private final Random random = new Random();
+
+    /**
+     * Create a guard ant at the specified position
+     */
+    public GuardAnt(int x, int y, AntPathfinder pathfinder, double patrolRadius) {
+        super(x, y, pathfinder);
+        this.patrolRadius = patrolRadius;
+        this.guardId = nextGuardId++;
+
+        // Store nest coordinates
+        this.nestX = pathfinder.getNestX();
+        this.nestY = pathfinder.getNestY();
+
+        // Initialize guard state
+        this.currentState = GuardState.RESTING;
+        this.previousState = GuardState.RESTING;
+        this.stateChangeTime = System.currentTimeMillis();
+        this.energy = MAX_ENERGY;
+        this.currentThreatLevel = ThreatLevel.NONE;
+        this.patrolIndex = 0;
+
+        // Set distinctive guard color (dark blue for visibility)
+        this.color = new Color(50, 50, 200); // Blue color for guards
+    }
+
+    /**
+     * Update guard behavior - called by GamePanel
+     */
+    @Override
+    public void update(Tile[][] world) {
+        // Don't update if stopped
+        if (System.currentTimeMillis() < getStopTime()) {
+            return;
+        }
+
+        // Execute guard behavior based on current state
+        switch (currentState) {
+            case PATROLLING:
+                handlePatrolling(world);
+                break;
+            case INVESTIGATING:
+                handleInvestigating(world);
+                break;
+            case ALERTING:
+                handleAlerting(world);
+                break;
+            case DEFENDING:
+                handleDefending(world);
+                break;
+            case RESTING:
+                handleResting(world);
+                break;
+        }
+
+        // Energy management
+        manageEnergy();
+    }
+
+    /**
+     * Handle patrolling behavior
+     */
+    private void handlePatrolling(Tile[][] world) {
+        // Check for threats while patrolling
+        ThreatLevel detected = detectThreats(world);
+        if (detected != ThreatLevel.NONE) {
+            currentThreatLevel = detected;
+            changeState(GuardState.INVESTIGATING);
+            return;
+        }
+
+        // Move to next patrol point
+        if (patrolTarget == null || reachedPatrolPoint()) {
+            setNextPatrolPoint();
+        }
+
+        // Move toward patrol target
+        moveToward(patrolTarget[0], patrolTarget[1], world);
+
+        // Leave security pheromone trail
+        if (isValid(world, x, y)) {
+            world[x][y].pheromoneStrength = Math.max(world[x][y].pheromoneStrength, 30);
+        }
+    }
+
+    /**
+     * Handle investigating behavior
+     */
+    private void handleInvestigating(Tile[][] world) {
+        // Re-assess threat
+        ThreatLevel reassessment = assessThreat(world);
+
+        if (reassessment == ThreatLevel.NONE) {
+            // False alarm, return to patrolling
+            currentThreatLevel = ThreatLevel.NONE;
+            detectedThreat = null;
+            changeState(GuardState.PATROLLING);
+            return;
+        }
+
+        // Move toward threat for closer investigation
+        if (detectedThreat != null) {
+            double distance = distanceTo(detectedThreat[0], detectedThreat[1]);
+
+            if (distance < 20.0) {
+                // Close enough to confirm threat
+                if (reassessment.getSeverity() >= ThreatLevel.HIGH.getSeverity()) {
+                    changeState(GuardState.ALERTING);
+                } else {
+                    // Low-medium threat, monitor from distance
+                    monitorThreat(world);
+                }
+            } else {
+                // Continue approaching threat
+                moveToward(detectedThreat[0], detectedThreat[1], world);
+            }
+        }
+    }
+
+    /**
+     * Handle alerting behavior
+     */
+    private void handleAlerting(Tile[][] world) {
+        // Deploy alarm pheromones
+        deployAlarmPheromones(world);
+
+        // Check if sufficient time has passed alerting
+        long timeInState = System.currentTimeMillis() - stateChangeTime;
+        if (timeInState > 3000) { // Alert for 3 seconds
+            changeState(GuardState.DEFENDING);
+        }
+    }
+
+    /**
+     * Handle defending behavior
+     */
+    private void handleDefending(Tile[][] world) {
+        // Re-check threat level
+        ThreatLevel current = assessThreat(world);
+
+        if (current == ThreatLevel.NONE) {
+            // Threat eliminated
+            currentThreatLevel = ThreatLevel.NONE;
+            detectedThreat = null;
+            changeState(GuardState.PATROLLING);
+            return;
+        }
+
+        // Move to engage threat
+        if (detectedThreat != null) {
+            double distance = distanceTo(detectedThreat[0], detectedThreat[1]);
+
+            if (distance > 10.0) {
+                moveToward(detectedThreat[0], detectedThreat[1], world);
+            } else {
+                // Engage threat (simulate combat)
+                energy -= DEFEND_ENERGY_COST;
+            }
+        }
+
+        // Check energy levels
+        if (energy < MAX_ENERGY * 0.2) {
+            changeState(GuardState.RESTING);
+        }
+    }
+
+    /**
+     * Handle resting behavior
+     */
+    private void handleResting(Tile[][] world) {
+        // Check if at nest
+        double distanceToNest = distanceTo(nestX, nestY);
+
+        if (distanceToNest > 15.0) {
+            // Return to nest first
+            moveToward(nestX, nestY, world);
+            return;
+        }
+
+        // At nest, recover energy
+        energy = Math.min(energy + RESTING_RECOVERY, MAX_ENERGY);
+
+        // Check if rested enough
+        if (energy >= MAX_ENERGY * 0.9) {
+            // Check for immediate threats before leaving
+            ThreatLevel threat = detectThreats(world);
+            if (threat != ThreatLevel.NONE) {
+                currentThreatLevel = threat;
+                changeState(GuardState.INVESTIGATING);
+            } else {
+                changeState(GuardState.PATROLLING);
+            }
+        }
+    }
+
+    /**
+     * Detect potential threats in the environment
+     */
+    private ThreatLevel detectThreats(Tile[][] world) {
+        // Check for unusual activity in nearby tiles
+        int detectionRadius = 10;
+        int suspiciousActivity = 0;
+
+        for (int dx = -detectionRadius; dx <= detectionRadius; dx++) {
+            for (int dy = -detectionRadius; dy <= detectionRadius; dy++) {
+                int checkX = x + dx;
+                int checkY = y + dy;
+
+                if (isValid(world, checkX, checkY)) {
+                    // Check for suspicious conditions
+                    if (world[checkX][checkY].pheromoneStrength > 80) {
+                        suspiciousActivity++;
+                    }
+                }
+            }
+        }
+
+        if (suspiciousActivity > 8) return ThreatLevel.HIGH;
+        if (suspiciousActivity > 5) return ThreatLevel.MEDIUM;
+        if (suspiciousActivity > 2) return ThreatLevel.LOW;
+
+        return ThreatLevel.NONE;
+    }
+
+    /**
+     * Assess threat level based on comprehensive analysis
+     */
+    private ThreatLevel assessThreat(Tile[][] world) {
+        if (detectedThreat == null) {
+            return ThreatLevel.NONE;
+        }
+
+        // Check if threat is still present
+        int tx = detectedThreat[0];
+        int ty = detectedThreat[1];
+
+        if (!isValid(world, tx, ty)) {
+            return ThreatLevel.NONE;
+        }
+
+        // Distance-based threat assessment
+        double distance = distanceTo(tx, ty);
+        double threatDistanceToNest = Math.sqrt(
+            Math.pow(tx - nestX, 2) + Math.pow(ty - nestY, 2)
+        );
+
+        // Combine factors for threat level
+        if (distance < 20.0 && threatDistanceToNest < 100.0) {
+            return ThreatLevel.CRITICAL;
+        } else if (distance < 40.0 && threatDistanceToNest < 150.0) {
+            return ThreatLevel.HIGH;
+        } else if (distance < 60.0 && threatDistanceToNest < 200.0) {
+            return ThreatLevel.MEDIUM;
+        } else {
+            return ThreatLevel.LOW;
+        }
+    }
+
+    /**
+     * Set the next patrol point
+     */
+    private void setNextPatrolPoint() {
+        double angle = (2 * Math.PI * patrolIndex) / PATROL_POINTS;
+        double px = nestX + Math.cos(angle) * patrolRadius;
+        double py = nestY + Math.sin(angle) * patrolRadius;
+
+        patrolTarget = new int[]{(int) px, (int) py};
+        patrolIndex = (patrolIndex + 1) % PATROL_POINTS;
+    }
+
+    /**
+     * Check if guard has reached patrol point
+     */
+    private boolean reachedPatrolPoint() {
+        if (patrolTarget == null) return true;
+        return distanceTo(patrolTarget[0], patrolTarget[1]) < 10.0;
+    }
+
+    /**
+     * Deploy alarm pheromones
+     */
+    private void deployAlarmPheromones(Tile[][] world) {
+        if (isValid(world, x, y)) {
+            // Strong alarm pheromone
+            world[x][y].pheromoneStrength = 100;
+        }
+    }
+
+    /**
+     * Monitor threat from safe distance
+     */
+    private void monitorThreat(Tile[][] world) {
+        if (detectedThreat != null) {
+            double distance = distanceTo(detectedThreat[0], detectedThreat[1]);
+
+            if (distance > 40.0) {
+                // Too far, move closer
+                moveToward(detectedThreat[0], detectedThreat[1], world);
+            } else if (distance < 25.0) {
+                // Too close, maintain safe distance
+                double angle = Math.atan2(y - detectedThreat[1], x - detectedThreat[0]);
+                double targetX = detectedThreat[0] + Math.cos(angle) * 30.0;
+                double targetY = detectedThreat[1] + Math.sin(angle) * 30.0;
+
+                moveToward((int) targetX, (int) targetY, world);
+            }
+        }
+    }
+
+    /**
+     * Move toward target position
+     */
+    private void moveToward(int targetX, int targetY, Tile[][] world) {
+        // Simple movement toward target
+        int dx = Integer.signum(targetX - x);
+        int dy = Integer.signum(targetY - y);
+
+        int newX = x + dx;
+        int newY = y + dy;
+
+        // Check validity
+        if (isValid(world, newX, newY)) {
+            x = newX;
+            y = newY;
+        } else if (isValid(world, x + dx, y)) {
+            x = x + dx; // Try X movement only
+        } else if (isValid(world, x, y + dy)) {
+            y = y + dy; // Try Y movement only
+        }
+    }
+
+    /**
+     * Calculate distance to position
+     */
+    private double distanceTo(int targetX, int targetY) {
+        return Math.sqrt(Math.pow(x - targetX, 2) + Math.pow(y - targetY, 2));
+    }
+
+    /**
+     * Manage energy and state transitions
+     */
+    private void manageEnergy() {
+        // Deduct energy based on current state
+        switch (currentState) {
+            case PATROLLING:
+                energy -= PATROL_ENERGY_COST;
+                break;
+            case DEFENDING:
+                energy -= DEFEND_ENERGY_COST;
+                break;
+        }
+
+        // Check if energy is critically low
+        if (energy <= 0 && currentState != GuardState.RESTING) {
+            changeState(GuardState.RESTING);
+        }
+    }
+
+    /**
+     * Check if position is valid in world
+     */
+    private boolean isValid(Tile[][] world, int checkX, int checkY) {
+        return checkX >= 0 && checkX < world.length &&
+               checkY >= 0 && checkY < world[0].length;
+    }
+
+    /**
+     * Change guard state
+     */
+    private void changeState(GuardState newState) {
+        previousState = currentState;
+        currentState = newState;
+        stateChangeTime = System.currentTimeMillis();
+    }
+
+    // ==================== PUBLIC METHODS ====================
+
+    /**
+     * Get guard's current state
+     */
+    public GuardState getCurrentState() {
+        return currentState;
+    }
+
+    /**
+     * Get guard's threat level
+     */
+    public ThreatLevel getThreatLevel() {
+        return currentThreatLevel;
+    }
+
+    /**
+     * Get guard's energy level
+     */
+    public int getEnergy() {
+        return energy;
+    }
+
+    /**
+     * Get guard ID
+     */
+    public int getGuardId() {
+        return guardId;
+    }
+
+    /**
+     * Manually set threat (for testing)
+     */
+    public void setThreat(int[] threatPosition, ThreatLevel level) {
+        this.detectedThreat = threatPosition;
+        this.currentThreatLevel = level;
+        if (level != ThreatLevel.NONE) {
+            changeState(GuardState.INVESTIGATING);
+        }
+    }
+
+    /**
+     * Get status string for debugging
+     */
+    public String getStatus() {
+        return String.format("Guard #%d [%s] Energy:%d Threat:%s",
+            guardId, currentState, energy, currentThreatLevel);
+    }
+
+    @Override
+    public String toString() {
+        return String.format("GuardAnt#%d[%s] at (%d,%d)",
+            guardId, currentState, x, y);
+    }
+}

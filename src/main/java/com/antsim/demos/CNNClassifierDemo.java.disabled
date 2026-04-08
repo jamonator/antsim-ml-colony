@@ -1,0 +1,400 @@
+import java.util.*;
+import java.awt.image.BufferedImage;
+
+/**
+ * CNN Classifier Demo - Comprehensive Demonstration of CNN Behavior Classification
+ *
+ * This demo showcases the complete CNN behavior classification system,
+ * including training data collection, model training, real-time inference,
+ * and performance analysis.
+ *
+ * Based on research from anTraX, DeepLabCut, and JAABA systems.
+ */
+public class CNNClassifierDemo {
+
+    private CNNIntegration cnnIntegration;
+    private List<Ant> simulatedAnts;
+    private Random random = new Random(42);
+
+    public static void main(String[] args) {
+        CNNClassifierDemo demo = new CNNClassifierDemo();
+
+        System.out.println("=== CNN Behavior Classifier Demo ===\n");
+
+        // Run different demonstrations
+        switch (args.length > 0 ? args[0] : "full") {
+            case "basic":
+                demo.basicClassification();
+                break;
+            case "training":
+                demo.trainingWorkflow();
+                break;
+            case "comparison":
+                demo.performanceComparison();
+                break;
+            case "full":
+            default:
+                demo.fullDemo();
+                break;
+        }
+    }
+
+    public CNNClassifierDemo() {
+        this.cnnIntegration = new CNNIntegration();
+        this.simulatedAnts = createSimulatedAnts(20);
+    }
+
+    /**
+     * Create simulated ants for demonstration
+     */
+    private List<Ant> createSimulatedAnts(int count) {
+        List<Ant> ants = new ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            Ant ant = new Ant(i * 50, i * 30); // Spread out positions
+            ant.carryingFood = (i % 3 == 0);  // Some ants carrying food
+            ants.add(ant);
+        }
+        return ants;
+    }
+
+    /**
+     * Basic classification demonstration
+     */
+    public void basicClassification() {
+        System.out.println("1. Basic Classification Demo\n");
+        System.out.println("Demonstrating real-time behavior classification...\n");
+
+        // Classify a few ants
+        for (int i = 0; i < Math.min(5, simulatedAnts.size()); i++) {
+            Ant ant = simulatedAnts.get(i);
+
+            CNNBehaviorClassifier.ClassificationResult result =
+                cnnIntegration.classifyBehavior(ant, null, 400, 300);
+
+            System.out.printf("Ant %d:\n", i);
+            System.out.printf("  Position: (%.1f, %.1f)\n", ant.x, ant.y);
+            System.out.printf("  Carrying Food: %s\n", ant.carryingFood);
+            System.out.printf("  Predicted Behavior: %s\n", result.predictedState);
+            System.out.printf("  Confidence: %.2f%%\n", result.confidence * 100);
+            System.out.printf("  Inference Time: %dms\n\n", result.inferenceTimeMs);
+        }
+    }
+
+    /**
+     * Complete training workflow demonstration
+     */
+    public void trainingWorkflow() {
+        System.out.println("2. Training Workflow Demo\n");
+        System.out.println("Demonstrating complete CNN training pipeline...\n");
+
+        // Step 1: Collect training data
+        System.out.println("Step 1: Collecting training data...");
+        cnnIntegration.startTrainingDataCollection();
+
+        System.out.println("Running simulation to collect examples...");
+        for (int tick = 0; tick < 100; tick++) {
+            simulateAndCollect(tick);
+            if (tick % 20 == 0) {
+                System.out.printf("  Collected %d ticks of data\n", tick);
+            }
+        }
+
+        cnnIntegration.stopTrainingDataCollection();
+        System.out.println("Data collection complete!\n");
+
+        // Step 2: Train the model
+        System.out.println("Step 2: Training CNN model...");
+        System.out.println("This may take a moment...\n");
+
+        cnnIntegration.getCNNClassifier().train();
+        System.out.println("Training complete!\n");
+
+        // Step 3: Evaluate performance
+        System.out.println("Step 3: Evaluating trained model...");
+        evaluateTrainedModel();
+    }
+
+    /**
+     * Simulate and collect training data
+     */
+    private void simulateAndCollect(int tick) {
+        for (Ant ant : simulatedAnts) {
+            // Update ant positions
+            ant.x += (random.nextDouble() - 0.5) * 5;
+            ant.y += (random.nextDouble() - 0.5) * 5;
+
+            // Random behavior changes
+            if (random.nextDouble() < 0.05) {
+                ant.carryingFood = !ant.carryingFood;
+            }
+
+            // Collect data
+            cnnIntegration.classifyBehavior(ant, null, 400, 300);
+        }
+    }
+
+    /**
+     * Evaluate trained model performance
+     */
+    private void evaluateTrainedModel() {
+        int correct = 0;
+        int total = 0;
+
+        System.out.println("Evaluating on test data...\n");
+
+        for (int i = 0; i < 50; i++) {
+            for (Ant ant : simulatedAnts) {
+                CNNBehaviorClassifier.ClassificationResult result =
+                    cnnIntegration.classifyBehavior(ant, null, 400, 300);
+
+                // Determine expected behavior
+                CNNBehaviorClassifier.BehaviorState expected =
+                    determineExpectedBehavior(ant);
+
+                if (result.predictedState == expected) {
+                    correct++;
+                }
+                total++;
+            }
+        }
+
+        double accuracy = (double) correct / total;
+        System.out.printf("Test Accuracy: %.2f%% (%d/%d correct)\n\n",
+            accuracy * 100, correct, total);
+    }
+
+    /**
+     * Determine expected behavior for testing
+     */
+    private CNNBehaviorClassifier.BehaviorState determineExpectedBehavior(Ant ant) {
+        if (ant.carryingFood) {
+            return CNNBehaviorClassifier.BehaviorState.RETURNING_WITH_FOOD;
+        } else if (random.nextDouble() < 0.3) {
+            return CNNBehaviorClassifier.BehaviorState.EXPLORING;
+        } else {
+            return CNNBehaviorClassifier.BehaviorState.FORAGING;
+        }
+    }
+
+    /**
+     * Performance comparison demonstration
+     */
+    public void performanceComparison() {
+        System.out.println("3. Performance Comparison Demo\n");
+        System.out.println("Comparing CNN vs Traditional classifier...\n");
+
+        // Warm up both classifiers
+        for (int i = 0; i < 10; i++) {
+            for (Ant ant : simulatedAnts) {
+                cnnIntegration.classifyBehavior(ant, null, 400, 300);
+            }
+        }
+
+        // Benchmark CNN
+        long cnnStartTime = System.currentTimeMillis();
+        int cnnPredictions = 0;
+        for (int i = 0; i < 100; i++) {
+            for (Ant ant : simulatedAnts) {
+                cnnIntegration.classifyBehavior(ant, null, 400, 300);
+                cnnPredictions++;
+            }
+        }
+        long cnnEndTime = System.currentTimeMillis();
+
+        // Benchmark Traditional
+        cnnIntegration.setPreferCNN(false);
+        long tradStartTime = System.currentTimeMillis();
+        int tradPredictions = 0;
+        for (int i = 0; i < 100; i++) {
+            for (Ant ant : simulatedAnts) {
+                cnnIntegration.classifyBehavior(ant, null, 400, 300);
+                tradPredictions++;
+            }
+        }
+        long tradEndTime = System.currentTimeMillis();
+        cnnIntegration.setPreferCNN(true);
+
+        // Calculate performance metrics
+        double cnnAvgTime = (cnnEndTime - cnnStartTime) / (double) cnnPredictions;
+        double tradAvgTime = (tradEndTime - tradStartTime) / (double) tradPredictions;
+
+        System.out.println("Performance Results:");
+        System.out.printf("  CNN: %.3fms per prediction (%d predictions)\n",
+            cnnAvgTime, cnnPredictions);
+        System.out.printf("  Traditional: %.3fms per prediction (%d predictions)\n",
+            tradAvgTime, tradPredictions);
+        System.out.printf("  Speedup: %.2fx\n", tradAvgTime / cnnAvgTime);
+
+        System.out.println("\n" + cnnIntegration.generatePerformanceReport());
+    }
+
+    /**
+     * Full demonstration with all features
+     */
+    public void fullDemo() {
+        System.out.println("=== FULL CNN CLASSIFIER DEMO ===\n");
+        System.out.println("This demo showcases all CNN classifier features:\n");
+
+        // 1. Basic Classification
+        basicClassification();
+        System.out.println("Press Enter to continue...");
+        waitForEnter();
+
+        // 2. Training Workflow
+        trainingWorkflow();
+        System.out.println("Press Enter to continue...");
+        waitForEnter();
+
+        // 3. Performance Comparison
+        performanceComparison();
+        System.out.println("Press Enter to continue...");
+        waitForEnter();
+
+        // 4. Advanced Features
+        advancedFeatures();
+    }
+
+    /**
+     * Advanced features demonstration
+     */
+    public void advancedFeatures() {
+        System.out.println("4. Advanced Features Demo\n");
+
+        // Detailed behavior analysis
+        System.out.println("Detailed Behavior Analysis:");
+        Ant sampleAnt = simulatedAnts.get(0);
+        String analysis = cnnIntegration.analyzeAntBehavior(sampleAnt, null, 400, 300);
+        System.out.println(analysis);
+
+        // Configuration options
+        System.out.println("\nConfiguration Options:");
+        System.out.println("  Visual capture: " +
+            (cnnIntegration.isVisualCaptureEnabled() ? "enabled" : "disabled"));
+        System.out.println("  Prefer CNN: " +
+            (cnnIntegration.isPreferCNN() ? "yes" : "no"));
+
+        // Model statistics
+        System.out.println("\nModel Statistics:");
+        Map<String, Object> stats = cnnIntegration.getStatistics();
+        for (Map.Entry<String, Object> entry : stats.entrySet()) {
+            System.out.printf("  %s: %s\n", entry.getKey(), entry.getValue());
+        }
+    }
+
+    /**
+     * Utility method to wait for user input
+     */
+    private void waitForEnter() {
+        try {
+            System.in.read();
+        } catch (Exception e) {
+            // Ignore
+        }
+    }
+
+    // Getters for CNNIntegration methods
+    public CNNBehaviorClassifier getCNNClassifier() {
+        return cnnIntegration.getCnnClassifier();
+    }
+
+    public boolean isVisualCaptureEnabled() {
+        return cnnIntegration.isEnableVisualCapture();
+    }
+
+    public boolean isPreferCNN() {
+        return cnnIntegration.isPreferCNN();
+    }
+
+    /**
+     * Inner class to represent an Ant for demonstration
+     */
+    static class Ant {
+        public double x;
+        public double y;
+        public boolean carryingFood;
+        public List<int[]> path;
+
+        public Ant(double x, double y) {
+            this.x = x;
+            this.y = y;
+            this.carryingFood = false;
+            this.path = new ArrayList<>();
+        }
+    }
+
+    /**
+     * CNNIntegration wrapper for demo
+     */
+    static class CNNIntegration {
+        private CNNBehaviorClassifier cnnClassifier;
+        private boolean enableVisualCapture = false;
+        private boolean preferCNN = true;
+        private boolean collectTrainingData = false;
+
+        public CNNIntegration() {
+            this.cnnClassifier = new CNNBehaviorClassifier();
+            this.cnnClassifier.initializeModel();
+        }
+
+        public CNNBehaviorClassifier.ClassificationResult classifyBehavior(
+                Ant ant, Object world, int nestX, int nestY) {
+            AntBehaviorClassifier.BehaviorFeatures features =
+                createMockFeatures(ant);
+            return cnnClassifier.classifyBehavior(features, null);
+        }
+
+        private AntBehaviorClassifier.BehaviorFeatures createMockFeatures(Ant ant) {
+            AntBehaviorClassifier.BehaviorFeatures features =
+                new AntBehaviorClassifier.BehaviorFeatures();
+            features.carryingFood = ant.carryingFood;
+            features.hasPath = ant.path != null && !ant.path.isEmpty();
+            features.velocity = ant.carryingFood ? 0.8 : 0.4;
+            features.distanceToNest = Math.sqrt(ant.x * ant.x + ant.y * ant.y);
+            features.distanceToFood = Math.random() * 50;
+            features.distanceToTrail = Math.random() * 10;
+            features.localPheromoneStrength = Math.random() * 100;
+            features.nearTrail = features.localPheromoneStrength > 20;
+            return features;
+        }
+
+        public void startTrainingDataCollection() {
+            collectTrainingData = true;
+        }
+
+        public void stopTrainingDataCollection() {
+            collectTrainingData = false;
+        }
+
+        public String analyzeAntBehavior(Ant ant, Object world, int nestX, int nestY) {
+            CNNBehaviorClassifier.ClassificationResult result =
+                classifyBehavior(ant, world, nestX, nestY);
+
+            return String.format("Ant Analysis:\n  Position: (%.1f, %.1f)\n  State: %s\n  Confidence: %.2f%%\n",
+                ant.x, ant.y, result.predictedState, result.confidence * 100);
+        }
+
+        public String generatePerformanceReport() {
+            return cnnClassifier.generateReport();
+        }
+
+        public void setPreferCNN(boolean prefer) {
+            this.preferCNN = prefer;
+        }
+
+        public CNNBehaviorClassifier getCNNClassifier() {
+            return cnnClassifier;
+        }
+
+        public boolean isEnableVisualCapture() {
+            return enableVisualCapture;
+        }
+
+        public boolean isPreferCNN() {
+            return preferCNN;
+        }
+
+        public Map<String, Object> getStatistics() {
+            return cnnClassifier.getStatistics();
+        }
+    }
+}
